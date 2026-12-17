@@ -7,40 +7,7 @@ import { invokeFunction } from '../../lib/errors'
 import { useAuth, type Profile, type Role } from '../../contexts/AuthContext'
 import type { DashboardRow, UserDashboardRow } from '../../types'
 import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, StatusBadge, Toggle, inputCls } from '../../components/ui'
-
-function NewClientModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    setError(null)
-    if (password.length < 8) { setError('A senha inicial deve ter ao menos 8 caracteres.'); return }
-    setSaving(true)
-    const res = await invokeFunction('admin-create-user', { full_name: name.trim(), email: email.trim(), password })
-    setSaving(false)
-    if (res.error) setError(res.error)
-    else { onSaved(); onClose() }
-  }
-
-  return (
-    <Modal title="Novo Cliente" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
-        <ErrorBox message={error} />
-        <Field label="Nome Completo"><input required className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="E-mail"><input required type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Senha Inicial" hint="Mínimo de 8 caracteres. Informe-a ao cliente por um canal seguro."><input required type="text" autoComplete="off" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" onClick={onClose}>Cancelar</Button>
-          <Button type="submit" variant="primary" loading={saving}>Criar Cliente</Button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
+import NewClientModal from '../../components/NewClientModal'
 
 function EditClientModal({ client, selfId, onClose, onSaved }: { client: Profile; selfId: string | undefined; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(client.full_name ?? '')

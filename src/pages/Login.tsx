@@ -121,6 +121,13 @@ export default function Login() {
             >
               {submitting && <Loader2 size={16} className="animate-spin" />} Entrar
             </button>
+
+            <Link
+              to="/cadastro"
+              className="flex w-full items-center justify-center rounded-lg border border-zinc-800 px-4 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
+            >
+              Solicitar acesso
+            </Link>
           </form>
         </div>
 

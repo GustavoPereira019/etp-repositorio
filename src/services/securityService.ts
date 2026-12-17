@@ -100,3 +100,23 @@ export async function atualizarMeuPin(userId: string, newPin: string): Promise<A
   if (error) return { ok: false, error: translateError(error) }
   return { ok: true }
 }
+
+/**
+ * Conclui o primeiro acesso: grava o PIN de 6 dígitos (hash via trigger) e define primeiro_acesso = false.
+ */
+export async function concluirPrimeiroAcessoPin(
+  userId: string,
+  newPin: string,
+): Promise<ActionResult> {
+  const cleanPin = newPin.trim()
+  const pinErr = validatePin(cleanPin)
+  if (pinErr) return { ok: false, error: pinErr }
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({ pin_seguranca: cleanPin, primeiro_acesso: false })
+    .eq('id', userId)
+
+  if (error) return { ok: false, error: translateError(error) }
+  return { ok: true }
+}

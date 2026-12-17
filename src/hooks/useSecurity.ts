@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import {
   atualizarMeuPin,
   atualizarMinhaSenha,
+  concluirPrimeiroAcessoPin,
   redefinirSenhaPorPin,
   registrarAcesso,
   verificarPinRecuperacao,
@@ -25,6 +26,10 @@ export function useSecurity() {
     (userId: string, newPin: string) => atualizarMeuPin(userId, newPin),
     [],
   )
+  const completeFirstAccessPin = useCallback(
+    (userId: string, newPin: string) => concluirPrimeiroAcessoPin(userId, newPin),
+    [],
+  )
 
   return {
     logAccess,
@@ -32,6 +37,7 @@ export function useSecurity() {
     resetPasswordByPin,
     updatePassword,
     updatePin,
+    completeFirstAccessPin,
     translateError,
     validatePin,
   }

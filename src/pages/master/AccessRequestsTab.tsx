@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, RefreshCw, ShieldAlert, ShieldCheck, Ban, Clock } from 'lucide-react'
+import { Check, Plus, RefreshCw, ShieldAlert, ShieldCheck, Ban, Clock } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
 import type { Papel, StatusAcesso } from '../../types'
 import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
+import NewClientModal from '../../components/NewClientModal'
 
 type FilterStatus = 'Todos' | StatusAcesso
 
@@ -46,6 +47,7 @@ export default function AccessRequestsTab() {
   const [rows, setRows] = useState<Profile[] | null>(null)
   const [filter, setFilter] = useState<FilterStatus>('Todos')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [creatingClient, setCreatingClient] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -147,9 +149,14 @@ export default function AccessRequestsTab() {
             Aprove, bloqueie e defina a hierarquia de papéis dos usuários do portal.
           </p>
         </div>
-        <Button onClick={load}>
-          <RefreshCw size={15} /> Atualizar
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={load}>
+            <RefreshCw size={15} /> Atualizar
+          </Button>
+          <Button variant="primary" onClick={() => setCreatingClient(true)}>
+            <Plus size={16} /> Novo Cliente
+          </Button>
+        </div>
       </div>
 
       {/* Cards de destaque: Pendentes, Aprovados, Bloqueados */}
@@ -326,6 +333,15 @@ export default function AccessRequestsTab() {
             <EmptyState text="Nenhum usuário encontrado para o filtro selecionado." />
           )}
         </div>
+      )}
+      {creatingClient && (
+        <NewClientModal
+          onClose={() => setCreatingClient(false)}
+          onSaved={() => {
+            setFeedback('Novo cliente criado com sucesso (primeiro acesso pendente).')
+            load()
+          }}
+        />
       )}
     </div>
   )

@@ -17,6 +17,7 @@ export interface Profile {
   papel?: Papel | null
   is_active: boolean
   status_acesso?: StatusAcesso | null
+  primeiro_acesso?: boolean | null
   created_at: string
   criado_em?: string | null
 }
@@ -29,6 +30,7 @@ interface AuthContextValue {
   loading: boolean
   signIn: (email: string, password: string) => Promise<SignInResult>
   signOut: () => Promise<void>
+  refreshProfile: () => Promise<Profile | null>
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
@@ -47,9 +49,16 @@ export function getProfileName(p: Profile | null | undefined): string {
   return p.nome || p.full_name || p.email
 }
 
+export function needsFirstAccess(p: Profile | null | undefined): boolean {
+  return Boolean(p && p.status_acesso === 'Aprovado' && p.primeiro_acesso === true)
+}
+
 export function homeFor(target: Profile | Role): string {
   if (typeof target === 'string') {
     return target === 'admin' ? '/admin' : '/painel'
+  }
+  if (needsFirstAccess(target)) {
+    return '/primeiro-acesso'
   }
   if (target.papel === 'Master' && target.status_acesso === 'Aprovado') {
     return '/master'
@@ -128,8 +137,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null)
   }, [])
 
+  const refreshProfile = useCallback(async () => {
+    const userId = session?.user?.id
+    if (!userId) return null
+    const { profile: p } = await fetchProfile(userId)
+    if (p) setProfile(p)
+    return p
+  }, [session?.user?.id])
+
   return (
-    <AuthContext.Provider value={{ session, profile, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ session, profile, loading, signIn, signOut, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   )
