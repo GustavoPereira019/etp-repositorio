@@ -19,9 +19,9 @@ export function ProtectedRoute() {
 }
 
 /** Exige um papel específico; caso contrário envia o usuário à sua área. */
-export function RoleGuard({ role }: { role: Role }) {
+export function RoleGuard({ role }: { role: Role | Role[] }) {
   const { profile } = useAuth()
   if (!profile) return <Navigate to="/login" replace />
-  if (profile.role !== role) return <Navigate to={homeFor(profile.role)} replace />
+  if (!([] as Role[]).concat(role).includes(profile.role)) return <Navigate to={homeFor(profile.role)} replace />
   return <Outlet />
 }

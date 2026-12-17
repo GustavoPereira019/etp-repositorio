@@ -18,9 +18,9 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<RoleGuard role="admin" />}>
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/*" element={<Admin />} />
         </Route>
-        <Route element={<RoleGuard role="client" />}>
+        <Route element={<RoleGuard role={['client', 'admin']} />}>
           <Route path="/painel" element={<Painel />} />
         </Route>
       </Route>
