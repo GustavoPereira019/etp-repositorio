@@ -1,0 +1,332 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Check, RefreshCw, ShieldAlert, ShieldCheck, Ban, Clock } from 'lucide-react'
+import { supabase } from '../../lib/supabase'
+import { translateError } from '../../lib/errorTranslator'
+import { useAuth, type Profile } from '../../contexts/AuthContext'
+import type { Papel, StatusAcesso } from '../../types'
+import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
+
+type FilterStatus = 'Todos' | StatusAcesso
+
+function formatDate(iso: string | null | undefined) {
+  if (!iso) return '—'
+  try {
+    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(
+      new Date(iso),
+    )
+  } catch {
+    return '—'
+  }
+}
+
+function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
+  if (status === 'Aprovado') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Aprovado
+      </span>
+    )
+  }
+  if (status === 'Bloqueado') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-red-400" /> Bloqueado
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
+      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Pendente
+    </span>
+  )
+}
+
+export default function AccessRequestsTab() {
+  const { profile: me } = useAuth()
+  const [rows, setRows] = useState<Profile[] | null>(null)
+  const [filter, setFilter] = useState<FilterStatus>('Todos')
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setError(null)
+    const { data, error: err } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('criado_em', { ascending: false })
+    if (err) {
+      setError(translateError(err))
+      return
+    }
+    setRows(data as Profile[])
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const counts = useMemo(() => {
+    const list = rows ?? []
+    return {
+      Pendente: list.filter((r) => (r.status_acesso ?? 'Pendente') === 'Pendente').length,
+      Aprovado: list.filter((r) => r.status_acesso === 'Aprovado').length,
+      Bloqueado: list.filter((r) => r.status_acesso === 'Bloqueado').length,
+    }
+  }, [rows])
+
+  const visibleRows = useMemo(() => {
+    if (!rows) return []
+    const orderWeight = (s: StatusAcesso | null | undefined) =>
+      s === 'Pendente' || !s ? 0 : s === 'Aprovado' ? 1 : 2
+    const filtered =
+      filter === 'Todos'
+        ? rows
+        : rows.filter((r) => (r.status_acesso ?? 'Pendente') === filter)
+    return [...filtered].sort(
+      (a, b) => orderWeight(a.status_acesso) - orderWeight(b.status_acesso),
+    )
+  }, [rows, filter])
+
+  async function updateStatus(user: Profile, nextStatus: StatusAcesso) {
+    if (user.id === me?.id && nextStatus === 'Bloqueado') return
+    setBusyId(user.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase
+      .from('profiles')
+      .update({
+        status_acesso: nextStatus,
+        is_active: nextStatus === 'Aprovado',
+      })
+      .eq('id', user.id)
+
+    setBusyId(null)
+    if (err) {
+      setError(translateError(err))
+      return
+    }
+    setFeedback(
+      `${user.nome || user.full_name || user.email} marcado como ${nextStatus}.`,
+    )
+    load()
+  }
+
+  async function updatePapel(user: Profile, nextPapel: Papel) {
+    if (user.id === me?.id && nextPapel !== 'Master') return
+    setBusyId(user.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase
+      .from('profiles')
+      .update({
+        papel: nextPapel,
+        role: nextPapel === 'Comum' ? 'client' : 'admin',
+      })
+      .eq('id', user.id)
+
+    setBusyId(null)
+    if (err) {
+      setError(translateError(err))
+      return
+    }
+    setFeedback(
+      `Papel de ${user.nome || user.full_name || user.email} atualizado para ${nextPapel}.`,
+    )
+    load()
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Solicitações de Acesso</h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Aprove, bloqueie e defina a hierarquia de papéis dos usuários do portal.
+          </p>
+        </div>
+        <Button onClick={load}>
+          <RefreshCw size={15} /> Atualizar
+        </Button>
+      </div>
+
+      {/* Cards de destaque: Pendentes, Aprovados, Bloqueados */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setFilter((f) => (f === 'Pendente' ? 'Todos' : 'Pendente'))}
+          className={`rounded-2xl border p-5 text-left transition ${
+            filter === 'Pendente'
+              ? 'border-amber-400/50 bg-amber-500/10'
+              : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+          }`}
+        >
+          <p className="flex items-center gap-2 text-sm text-amber-300">
+            <Clock size={16} /> Pendentes
+          </p>
+          <p className="mt-2 text-3xl font-semibold">{counts.Pendente}</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter((f) => (f === 'Aprovado' ? 'Todos' : 'Aprovado'))}
+          className={`rounded-2xl border p-5 text-left transition ${
+            filter === 'Aprovado'
+              ? 'border-emerald-400/50 bg-emerald-500/10'
+              : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+          }`}
+        >
+          <p className="flex items-center gap-2 text-sm text-emerald-300">
+            <ShieldCheck size={16} /> Aprovados
+          </p>
+          <p className="mt-2 text-3xl font-semibold">{counts.Aprovado}</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter((f) => (f === 'Bloqueado' ? 'Todos' : 'Bloqueado'))}
+          className={`rounded-2xl border p-5 text-left transition ${
+            filter === 'Bloqueado'
+              ? 'border-red-400/50 bg-red-500/10'
+              : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+          }`}
+        >
+          <p className="flex items-center gap-2 text-sm text-red-300">
+            <ShieldAlert size={16} /> Bloqueados
+          </p>
+          <p className="mt-2 text-3xl font-semibold">{counts.Bloqueado}</p>
+        </button>
+      </div>
+
+      {/* Filtros rápidos */}
+      <div className="flex flex-wrap gap-2">
+        {(['Todos', 'Pendente', 'Aprovado', 'Bloqueado'] as FilterStatus[]).map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setFilter(st)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              filter === st
+                ? 'bg-zinc-800 text-white'
+                : 'border border-zinc-800 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+            }`}
+          >
+            {st}
+          </button>
+        ))}
+      </div>
+
+      <ErrorBox message={error} />
+      {feedback && (
+        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+          {feedback}
+        </p>
+      )}
+
+      {!rows && !error && <Spinner />}
+      {rows && (
+        <div className="overflow-x-auto rounded-2xl border border-zinc-800">
+          <table className="w-full min-w-[960px] text-left text-sm">
+            <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
+              <tr>
+                <th className="px-4 py-3">Nome</th>
+                <th className="px-4 py-3">E-mail</th>
+                <th className="px-4 py-3">Empresa</th>
+                <th className="px-4 py-3">Papel</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Criado em</th>
+                <th className="px-4 py-3 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800">
+              {visibleRows.map((u) => {
+                const isSelf = u.id === me?.id
+                const currentStatus = u.status_acesso ?? 'Pendente'
+                const currentPapel: Papel = u.papel ?? (u.role === 'admin' ? 'Admin' : 'Comum')
+                const isBusy = busyId === u.id
+
+                return (
+                  <tr
+                    key={u.id}
+                    className={`hover:bg-zinc-900/40 ${
+                      currentStatus === 'Pendente' ? 'bg-amber-500/[0.03]' : ''
+                    }`}
+                  >
+                    <td className="px-4 py-3 font-medium">
+                      {u.nome || u.full_name || '—'}
+                      {isSelf && (
+                        <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                          você
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-zinc-400">{u.email}</td>
+                    <td className="px-4 py-3 text-zinc-400">{u.nome_empresa || '—'}</td>
+                    <td className="px-4 py-3">
+                      <select
+                        aria-label={`Papel de ${u.email}`}
+                        disabled={isSelf || isBusy}
+                        title={
+                          isSelf
+                            ? 'Você não pode rebaixar o seu próprio papel Master.'
+                            : 'Alterar papel do usuário'
+                        }
+                        value={currentPapel}
+                        onChange={(e) => updatePapel(u, e.target.value as Papel)}
+                        className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <option value="Comum">Comum</option>
+                        <option value="Admin">Admin</option>
+                        <option value="Master">Master</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <AccessBadge status={currentStatus} />
+                    </td>
+                    <td className="px-4 py-3 text-xs text-zinc-500">
+                      {formatDate(u.criado_em || u.created_at)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-1.5">
+                        {currentStatus !== 'Aprovado' && (
+                          <Button
+                            variant="primary"
+                            loading={isBusy}
+                            onClick={() => updateStatus(u, 'Aprovado')}
+                            className="px-2.5 py-1.5 text-xs"
+                          >
+                            <Check size={14} /> Aprovar
+                          </Button>
+                        )}
+                        {currentStatus !== 'Bloqueado' && (
+                          <Button
+                            variant="ghost"
+                            disabled={isSelf || isBusy}
+                            title={
+                              isSelf
+                                ? 'Você não pode bloquear a sua própria conta Master.'
+                                : 'Bloquear acesso do usuário'
+                            }
+                            onClick={() => updateStatus(u, 'Bloqueado')}
+                            className="px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
+                          >
+                            <Ban size={14} /> Bloquear
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {visibleRows.length === 0 && (
+            <EmptyState text="Nenhum usuário encontrado para o filtro selecionado." />
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

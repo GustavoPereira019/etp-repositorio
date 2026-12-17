@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { Eye, LayoutDashboard, LogOut, Menu, MonitorPlay, UserCog, Users, X } from 'lucide-react'
+import { Crown, Eye, LayoutDashboard, LogOut, Menu, MonitorPlay, UserCog, Users, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import MyProfileModal from '../components/MyProfileModal'
 import Overview from './admin/Overview'
@@ -42,6 +42,14 @@ export default function Admin() {
           <p className="truncate font-medium">{profile?.full_name || 'Administrador'}</p>
           <p className="truncate text-xs text-zinc-500">{profile?.email}</p>
         </div>
+        {profile?.papel === 'Master' && profile?.status_acesso === 'Aprovado' && (
+          <button
+            onClick={() => navigate('/master')}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-amber-300 hover:bg-amber-500/10"
+          >
+            <Crown size={16} /> Central Master
+          </button>
+        )}
         <button
           onClick={() => {
             setOpen(false)

@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { translateError } from '../lib/errorTranslator'
 import { registrarAcesso } from '../services/securityService'
+import type { Papel, StatusAcesso } from '../types'
 
 export type Role = 'admin' | 'client'
 
@@ -10,9 +11,14 @@ export interface Profile {
   id: string
   email: string
   full_name: string | null
+  nome?: string | null
+  nome_empresa?: string | null
   role: Role
+  papel?: Papel | null
   is_active: boolean
+  status_acesso?: StatusAcesso | null
   created_at: string
+  criado_em?: string | null
 }
 
 export type SignInResult = { ok: true; profile: Profile } | { ok: false; error: string }
@@ -34,7 +40,25 @@ async function fetchProfile(userId: string): Promise<{ profile: Profile | null; 
 }
 
 export const DISABLED_MESSAGE =
-  'Sua conta está desativada. Entre em contato com o suporte para reativar o acesso.'
+  'Sua conta está desativada ou bloqueada. Entre em contato com o suporte para reativar o acesso.'
+
+export function getProfileName(p: Profile | null | undefined): string {
+  if (!p) return 'Usuário'
+  return p.nome || p.full_name || p.email
+}
+
+export function homeFor(target: Profile | Role): string {
+  if (typeof target === 'string') {
+    return target === 'admin' ? '/admin' : '/painel'
+  }
+  if (target.papel === 'Master' && target.status_acesso === 'Aprovado') {
+    return '/master'
+  }
+  if (target.role === 'admin' || target.papel === 'Admin') {
+    return '/admin'
+  }
+  return '/painel'
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -49,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (s) {
         const { profile: p } = await fetchProfile(s.user.id)
         if (!active) return
-        if (!p || !p.is_active) {
+        if (!p || !p.is_active || p.status_acesso === 'Bloqueado') {
           await supabase.auth.signOut()
           setSession(null)
           setProfile(null)
@@ -88,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut()
       return { ok: false, error: 'Perfil não encontrado. Entre em contato com o suporte.' }
     }
-    if (p.is_active === false) {
+    if (p.is_active === false || p.status_acesso === 'Bloqueado') {
       await supabase.auth.signOut()
       return { ok: false, error: DISABLED_MESSAGE }
     }
@@ -116,5 +140,3 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth deve ser usado dentro de AuthProvider')
   return ctx
 }
-
-export const homeFor = (role: Role) => (role === 'admin' ? '/admin' : '/painel')

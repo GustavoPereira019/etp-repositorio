@@ -1,10 +1,17 @@
+export type Papel = 'Comum' | 'Admin' | 'Master'
+export type StatusAcesso = 'Pendente' | 'Aprovado' | 'Bloqueado'
+
 export interface DashboardRow {
   id: string
   title: string
+  titulo?: string | null
   description: string | null
+  descricao?: string | null
   embed_url: string
   is_active: boolean
+  ativo?: boolean | null
   created_at: string
+  criado_em?: string | null
 }
 
 export interface UserDashboardRow {
@@ -12,5 +19,41 @@ export interface UserDashboardRow {
   user_id: string
   dashboard_id: string
   is_active: boolean
+  ativo?: boolean | null
   created_at: string
+}
+
+export interface SolicitacaoAlteracaoRow {
+  id: string
+  tabela_alvo: string
+  registro_id: string
+  tipo_solicitacao: string
+  dados_novos: Record<string, unknown> | null
+  motivo: string | null
+  status: string
+  solicitante_id: string
+  criado_em: string
+}
+
+export interface HistoricoAcessoRow {
+  id: string
+  user_id: string
+  data_acesso: string
+  ip_ou_agente: string | null
+}
+
+export function getDashboardTitle(d: DashboardRow): string {
+  return d.titulo || d.title || 'Sem título'
+}
+
+export function getDashboardDescription(d: DashboardRow): string | null {
+  return d.descricao ?? d.description ?? null
+}
+
+export function isDashboardActive(d: DashboardRow): boolean {
+  return d.ativo ?? d.is_active ?? false
+}
+
+export function isUserDashboardActive(ud: UserDashboardRow): boolean {
+  return ud.ativo ?? ud.is_active ?? false
 }

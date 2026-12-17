@@ -17,7 +17,7 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null)
 
   if (loading) return <FullScreenLoader />
-  if (session && profile && !submitting) return <Navigate to={homeFor(profile.role)} replace />
+  if (session && profile && !submitting) return <Navigate to={homeFor(profile)} replace />
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -29,7 +29,7 @@ export default function Login() {
     setSubmitting(true)
     const res = await signIn(email.trim(), password)
     setSubmitting(false)
-    if (res.ok) navigate(homeFor(res.profile.role), { replace: true })
+    if (res.ok) navigate(homeFor(res.profile), { replace: true })
     else setError(res.error)
   }
 

@@ -4,12 +4,13 @@ import { FullScreenLoader, ProtectedRoute, RoleGuard } from './components/Protec
 import Login from './pages/Login'
 import RecoverPassword from './pages/RecoverPassword'
 import Admin from './pages/Admin'
+import Master from './pages/Master'
 import Painel from './pages/Painel'
 
 function RootRedirect() {
   const { profile, session, loading } = useAuth()
   if (loading) return <FullScreenLoader />
-  return <Navigate to={session && profile ? homeFor(profile.role) : '/login'} replace />
+  return <Navigate to={session && profile ? homeFor(profile) : '/login'} replace />
 }
 
 export default function App() {
@@ -19,6 +20,9 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/recuperar-senha" element={<RecoverPassword />} />
       <Route element={<ProtectedRoute />}>
+        <Route element={<RoleGuard papel="Master" requireApproved />}>
+          <Route path="/master/*" element={<Master />} />
+        </Route>
         <Route element={<RoleGuard role="admin" />}>
           <Route path="/admin/*" element={<Admin />} />
         </Route>
