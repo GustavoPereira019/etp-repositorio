@@ -5,7 +5,6 @@ import {
   Crown,
   Eye,
   FileCheck2,
-  LayoutDashboard,
   LogOut,
   Menu,
   MonitorPlay,
@@ -21,10 +20,10 @@ import MasterDashboardsTab from './master/MasterDashboardsTab'
 import AuditTab from './master/AuditTab'
 
 const tabs = [
-  { to: '/master', label: 'Solicitações de Acesso', icon: ShieldCheck, end: true },
+  { to: '/master', label: 'Acessos & Aprovações', icon: ShieldCheck, end: true },
   { to: '/master/solicitacoes-dados', label: 'Solicitações de Dados', icon: FileCheck2, end: false },
-  { to: '/master/paineis', label: 'Painéis e Vínculos', icon: MonitorPlay, end: false },
-  { to: '/master/auditoria', label: 'Auditoria / Acessos', icon: Activity, end: false },
+  { to: '/master/paineis', label: 'Painéis & Vínculos', icon: MonitorPlay, end: false },
+  { to: '/master/auditoria', label: 'Auditoria', icon: Activity, end: false },
 ]
 
 export default function Master() {
@@ -86,12 +85,6 @@ export default function Master() {
           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
         >
           <UserCog size={16} /> Meu Perfil
-        </button>
-        <button
-          onClick={() => navigate('/admin')}
-          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-        >
-          <LayoutDashboard size={16} /> Área Admin
         </button>
         <button
           onClick={() => navigate('/painel')}

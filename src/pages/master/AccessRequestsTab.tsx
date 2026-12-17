@@ -144,9 +144,9 @@ export default function AccessRequestsTab() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Solicitações de Acesso</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Acessos & Aprovações</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Aprove, bloqueie e defina a hierarquia de papéis dos usuários do portal.
+            Crie novos acessos, aprove ou bloqueie usuários e defina papéis no portal.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -154,7 +154,7 @@ export default function AccessRequestsTab() {
             <RefreshCw size={15} /> Atualizar
           </Button>
           <Button variant="primary" onClick={() => setCreatingClient(true)}>
-            <Plus size={16} /> Novo Cliente
+            <Plus size={16} /> Criar Acesso
           </Button>
         </div>
       </div>

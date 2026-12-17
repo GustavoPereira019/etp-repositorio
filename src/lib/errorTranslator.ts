@@ -87,6 +87,9 @@ export function translateError(err: unknown): string {
   }
 
   // 6. Permissão / RLS (42501)
+  if (lower.includes('apenas o perfil master') || lower.includes('apenas o master')) {
+    return 'Apenas o Master pode realizar esta ação.'
+  }
   if (
     code === '42501' ||
     e.status === 403 ||
