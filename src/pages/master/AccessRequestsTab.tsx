@@ -154,7 +154,7 @@ export default function AccessRequestsTab() {
             <RefreshCw size={15} /> Atualizar
           </Button>
           <Button variant="primary" onClick={() => setCreatingClient(true)}>
-            <Plus size={16} /> Criar Acesso
+            <Plus size={16} /> Convidar Acesso
           </Button>
         </div>
       </div>
@@ -338,7 +338,7 @@ export default function AccessRequestsTab() {
         <NewClientModal
           onClose={() => setCreatingClient(false)}
           onSaved={() => {
-            setFeedback('Novo cliente criado com sucesso (primeiro acesso pendente).')
+            setFeedback('Convite enviado por e-mail! O cliente definirá senha e PIN no primeiro acesso.')
             load()
           }}
         />

@@ -1,14 +1,29 @@
-import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldCheck } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { AlertTriangle, Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldCheck } from 'lucide-react'
 import { getProfileName, homeFor, needsFirstAccess, useAuth } from '../contexts/AuthContext'
 import { useSecurity } from '../hooks/useSecurity'
+import { FullScreenLoader } from '../components/ProtectedRoute'
 import { ErrorBox } from '../components/ui'
 
 export default function FirstAccess() {
-  const { profile, signOut, refreshProfile } = useAuth()
+  const { session, profile, loading, signOut, refreshProfile } = useAuth()
   const { updatePassword, completeFirstAccessPin, validatePin } = useSecurity()
   const navigate = useNavigate()
+
+  const inviteLinkError = useMemo(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const search = new URLSearchParams(window.location.search)
+    const errCode = hash.get('error_code') || search.get('error_code')
+    const err = hash.get('error') || search.get('error')
+    if (errCode === 'otp_expired') {
+      return 'Este link de convite expirou. Solicite ao administrador o envio de um novo convite.'
+    }
+    if (err) {
+      return 'Este link de convite é inválido ou já foi utilizado. Solicite um novo convite ao administrador.'
+    }
+    return null
+  }, [])
 
   const [step, setStep] = useState<'password' | 'pin'>('password')
 
@@ -23,7 +38,34 @@ export default function FirstAccess() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!profile) return <Navigate to="/login" replace />
+  if (loading) return <FullScreenLoader />
+
+  if (!session || !profile) {
+    if (inviteLinkError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center px-6 py-12">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111317] p-8 shadow-2xl space-y-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand">
+              Elite Tech Pro
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight">Link de Convite Inválido</h1>
+            <div className="flex items-start gap-3 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0" />
+              <span>{inviteLinkError}</span>
+            </div>
+            <Link
+              to="/login"
+              className="flex w-full items-center justify-center rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-brand-dark"
+            >
+              Ir para o login
+            </Link>
+          </div>
+        </div>
+      )
+    }
+    return <Navigate to="/login" replace />
+  }
+
   if (!needsFirstAccess(profile)) {
     return <Navigate to={homeFor(profile)} replace />
   }

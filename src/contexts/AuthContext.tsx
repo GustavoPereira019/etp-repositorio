@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import type { EmailOtpType, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { translateError } from '../lib/errorTranslator'
 import { registrarAcesso } from '../services/securityService'
@@ -69,42 +69,91 @@ export function homeFor(target: Profile | Role): string {
   return '/painel'
 }
 
+/** Processa tokens de convite/PKCE/OTP presentes na URL antes de resolver a sessão inicial. */
+async function processUrlAuthTokens(): Promise<void> {
+  try {
+    const url = new URL(window.location.href)
+    const code = url.searchParams.get('code')
+    const tokenHash = url.searchParams.get('token_hash')
+    const type = url.searchParams.get('type') as EmailOtpType | null
+
+    if (code) {
+      await supabase.auth.exchangeCodeForSession(code)
+      url.searchParams.delete('code')
+      window.history.replaceState({}, document.title, url.pathname + url.search)
+      return
+    }
+
+    if (tokenHash && type) {
+      await supabase.auth.verifyOtp({ token_hash: tokenHash, type })
+      url.searchParams.delete('token_hash')
+      url.searchParams.delete('type')
+      window.history.replaceState({}, document.title, url.pathname + url.search)
+      return
+    }
+
+    // Fluxo implícito (#access_token=...&refresh_token=...&type=invite)
+    if (window.location.hash.includes('access_token=')) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1))
+      const access_token = hashParams.get('access_token')
+      const refresh_token = hashParams.get('refresh_token')
+      if (access_token && refresh_token) {
+        await supabase.auth.setSession({ access_token, refresh_token })
+        window.history.replaceState({}, document.title, url.pathname + url.search)
+      }
+    }
+  } catch (err) {
+    console.error('[AuthContext] Erro ao processar token de convite na URL:', err)
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
 
+  const syncSession = useCallback(async (s: Session | null) => {
+    if (!s) {
+      setSession(null)
+      setProfile(null)
+      return
+    }
+    const { profile: p } = await fetchProfile(s.user.id)
+    if (!p || !p.is_active || p.status_acesso === 'Bloqueado') {
+      await supabase.auth.signOut()
+      setSession(null)
+      setProfile(null)
+      return
+    }
+    setSession(s)
+    setProfile(p)
+  }, [])
+
   useEffect(() => {
     let active = true
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!active) return
-      const s = data.session
-      if (s) {
-        const { profile: p } = await fetchProfile(s.user.id)
-        if (!active) return
-        if (!p || !p.is_active || p.status_acesso === 'Bloqueado') {
-          await supabase.auth.signOut()
-          setSession(null)
-          setProfile(null)
-        } else {
-          setSession(s)
-          setProfile(p)
-        }
-      }
-      setLoading(false)
-    })
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    ;(async () => {
+      await processUrlAuthTokens()
+      const { data } = await supabase.auth.getSession()
+      if (!active) return
+      await syncSession(data.session)
+      if (active) setLoading(false)
+    })()
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return
       if (event === 'SIGNED_OUT') {
         setSession(null)
         setProfile(null)
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        void syncSession(nextSession)
       }
     })
     return () => {
       active = false
       sub.subscription.unsubscribe()
     }
-  }, [])
+  }, [syncSession])
 
   const signIn = useCallback<AuthContextValue['signIn']>(async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })

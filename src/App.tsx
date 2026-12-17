@@ -22,9 +22,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/cadastro" element={<Register />} />
       <Route path="/recuperar-senha" element={<RecoverPassword />} />
-      <Route element={<ProtectedRoute allowFirstAccess />}>
-        <Route path="/primeiro-acesso" element={<FirstAccess />} />
-      </Route>
+      <Route path="/primeiro-acesso" element={<FirstAccess />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<RoleGuard papel="Master" requireApproved />}>
           <Route path="/master/*" element={<Master />} />
