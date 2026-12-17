@@ -52,3 +52,8 @@ export function translateError(err: unknown): string {
 
   return GENERIC
 }
+
+/** Valida um PIN de 6 números; retorna mensagem amigável ou null se válido. */
+export function validatePin(pin: string): string | null {
+  return /^\d{6}$/.test(pin) ? null : 'PIN inválido. Informe os 6 números do seu PIN.'
+}

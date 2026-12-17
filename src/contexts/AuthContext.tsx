@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { translateError } from '../lib/errorTranslator'
 import { registrarAcesso } from '../services/securityService'
 
 export type Role = 'admin' | 'client'

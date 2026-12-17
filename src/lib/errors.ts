@@ -1,4 +1,5 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
+import { translateError } from './errorTranslator'
 import { supabase } from './supabase'
 
 /** Chama uma Edge Function e devolve mensagem de erro legível. */
