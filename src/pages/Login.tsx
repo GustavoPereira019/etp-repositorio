@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertTriangle, BarChart3, Eye, EyeOff, Loader2, Mail, TrendingUp, Activity } from 'lucide-react'
 import { useAuth, homeFor } from '../contexts/AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
@@ -60,7 +60,15 @@ export default function Login() {
               />
             </div>
             <div>
-              <label htmlFor="password" className="mb-1.5 block text-sm text-zinc-300">Senha</label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="password" className="block text-sm text-zinc-300">Senha</label>
+                <Link
+                  to="/recuperar-senha"
+                  className="text-xs font-medium text-brand transition hover:text-brand-dark"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="password" type={show ? 'text' : 'password'} required autoComplete="current-password"
@@ -85,7 +93,7 @@ export default function Login() {
           </form>
 
           <div className="mt-6 text-center text-xs text-zinc-500">
-            <p>Precisa de acesso ou esqueceu sua senha? Entre em contato com o suporte.</p>
+            <p>Precisa de acesso ou suporte com seu PIN? Entre em contato.</p>
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
               className="mt-3 inline-flex items-center gap-2 rounded-lg border border-zinc-800 px-3 py-1.5 text-zinc-300 transition hover:bg-zinc-900"

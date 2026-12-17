@@ -1,8 +1,11 @@
-import { LogOut } from 'lucide-react'
+import { useState } from 'react'
+import { LogOut, UserCog } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import MyProfileModal from './MyProfileModal'
 
 export default function PlaceholderPage({ title, subtitle }: { title: string; subtitle: string }) {
   const { profile, signOut } = useAuth()
+  const [profileOpen, setProfileOpen] = useState(false)
   return (
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
@@ -14,6 +17,12 @@ export default function PlaceholderPage({ title, subtitle }: { title: string; su
             <p className="font-medium">{profile?.full_name || profile?.email}</p>
             <p className="text-xs uppercase tracking-wider text-zinc-500">{profile?.role}</p>
           </div>
+          <button
+            onClick={() => setProfileOpen(true)}
+            className="flex items-center gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800"
+          >
+            <UserCog size={16} /> Meu Perfil
+          </button>
           <button
             onClick={signOut}
             className="flex items-center gap-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800"
@@ -28,6 +37,7 @@ export default function PlaceholderPage({ title, subtitle }: { title: string; su
           <p className="mt-2 text-zinc-400">{subtitle}</p>
         </div>
       </main>
+      {profileOpen && <MyProfileModal onClose={() => setProfileOpen(false)} />}
     </div>
   )
 }

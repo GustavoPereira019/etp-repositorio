@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { Eye, LayoutDashboard, LogOut, Menu, MonitorPlay, Users, X } from 'lucide-react'
+import { Eye, LayoutDashboard, LogOut, Menu, MonitorPlay, UserCog, Users, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import MyProfileModal from '../components/MyProfileModal'
 import Overview from './admin/Overview'
 import Clients from './admin/Clients'
 import Dashboards from './admin/Dashboards'
@@ -16,6 +17,7 @@ export default function Admin() {
   const { profile, signOut } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -40,6 +42,15 @@ export default function Admin() {
           <p className="truncate font-medium">{profile?.full_name || 'Administrador'}</p>
           <p className="truncate text-xs text-zinc-500">{profile?.email}</p>
         </div>
+        <button
+          onClick={() => {
+            setOpen(false)
+            setProfileOpen(true)
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+        >
+          <UserCog size={16} /> Meu Perfil
+        </button>
         <button onClick={() => navigate('/painel')} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200">
           <Eye size={16} /> Ver como cliente
         </button>
@@ -71,6 +82,7 @@ export default function Admin() {
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </main>
+      {profileOpen && <MyProfileModal onClose={() => setProfileOpen(false)} />}
     </div>
   )
 }
