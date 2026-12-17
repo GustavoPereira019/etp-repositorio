@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { translateError } from '../../lib/errorTranslator'
 import { invokeFunction } from '../../lib/errors'
 import { useAuth, type Profile, type Role } from '../../contexts/AuthContext'
 import type { DashboardRow, UserDashboardRow } from '../../types'
@@ -54,7 +55,7 @@ function EditClientModal({ client, selfId, onClose, onSaved }: { client: Profile
     setError(null); setSaving(true)
     const { error: err } = await supabase.from('profiles').update({ full_name: name.trim(), role, is_active: active }).eq('id', client.id)
     setSaving(false)
-    if (err) setError('Erro ao salvar: ' + err.message)
+    if (err) setError('Erro ao salvar: ' + translateError(err))
     else { onSaved(); onClose() }
   }
 
@@ -134,7 +135,7 @@ function LinksModal({ client, onClose, onSaved }: { client: Profile; onClose: ()
         supabase.from('dashboards').select('*').order('title'),
         supabase.from('user_dashboards').select('*').eq('user_id', client.id),
       ])
-      if (d.error || l.error) { setLoadError('Não foi possível carregar os dados: ' + (d.error || l.error)!.message); return }
+      if (d.error || l.error) { setLoadError('Não foi possível carregar os dados: ' + translateError((d.error || l.error)!)); return }
       const links = l.data as UserDashboardRow[]
       setDashboards(d.data as DashboardRow[])
       setExisting(links)
@@ -163,7 +164,7 @@ function LinksModal({ client, onClose, onSaved }: { client: Profile; onClose: ()
     }
     const results = await Promise.all(ops)
     const failed = results.find((r) => r.error)
-    if (failed?.error) { setSaving(false); setError('Erro ao salvar vínculos: ' + failed.error.message); return }
+    if (failed?.error) { setSaving(false); setError('Erro ao salvar vínculos: ' + translateError(failed.error)); return }
     const { data } = await supabase.from('user_dashboards').select('*').eq('user_id', client.id)
     if (data) setExisting(data as UserDashboardRow[])
     setSaving(false); setSaved(true); onSaved()
@@ -220,7 +221,7 @@ export default function Clients() {
       supabase.from('profiles').select('*').order('created_at', { ascending: false }),
       supabase.from('user_dashboards').select('user_id').eq('is_active', true),
     ])
-    if (p.error || l.error) { setError('Não foi possível carregar os clientes: ' + (p.error || l.error)!.message); return }
+    if (p.error || l.error) { setError('Não foi possível carregar os clientes: ' + translateError((p.error || l.error)!)); return }
     const c: Record<string, number> = {}
     for (const r of l.data as { user_id: string }[]) c[r.user_id] = (c[r.user_id] ?? 0) + 1
     setError(null); setCounts(c); setRows(p.data as Profile[])

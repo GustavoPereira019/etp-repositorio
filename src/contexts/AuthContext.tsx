@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { registrarAcesso } from '../services/securityService'
 
 export type Role = 'admin' | 'client'
 
@@ -84,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut()
       return { ok: false, error: DISABLED_MESSAGE }
     }
+    void registrarAcesso(data.session.user.id)
     setSession(data.session)
     setProfile(p)
     return { ok: true, profile: p }

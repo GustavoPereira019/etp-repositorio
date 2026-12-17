@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Link2, MonitorPlay, Plus, Users } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { translateError } from '../../lib/errorTranslator'
 import { ErrorBox, Spinner } from '../../components/ui'
 
 interface Counts { clients: number; dashboards: number; links: number }
@@ -20,7 +21,7 @@ export default function Overview() {
       ])
       if (!alive) return
       const err = c.error || d.error || l.error
-      if (err) setError('Não foi possível carregar os indicadores: ' + err.message)
+      if (err) setError('Não foi possível carregar os indicadores: ' + translateError(err))
       else setCounts({ clients: c.count ?? 0, dashboards: d.count ?? 0, links: l.count ?? 0 })
     })()
     return () => { alive = false }

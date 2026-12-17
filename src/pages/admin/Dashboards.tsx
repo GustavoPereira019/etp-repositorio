@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { translateError } from '../../lib/errorTranslator'
 import type { DashboardRow } from '../../types'
 import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, StatusBadge, Toggle, inputCls } from '../../components/ui'
 
@@ -31,7 +32,7 @@ function DashboardForm({ item, onClose, onSaved }: { item: DashboardRow | null; 
       ? await supabase.from('dashboards').update(payload).eq('id', item.id)
       : await supabase.from('dashboards').insert(payload)
     setSaving(false)
-    if (err) setError('Erro ao salvar: ' + err.message)
+    if (err) setError('Erro ao salvar: ' + translateError(err))
     else { onSaved(); onClose() }
   }
 
@@ -65,7 +66,7 @@ export default function Dashboards() {
 
   const load = useCallback(async () => {
     const { data, error: err } = await supabase.from('dashboards').select('*').order('created_at', { ascending: false })
-    if (err) setError('Não foi possível carregar os painéis: ' + err.message)
+    if (err) setError('Não foi possível carregar os painéis: ' + translateError(err))
     else { setError(null); setRows(data as DashboardRow[]) }
   }, [])
   useEffect(() => { load() }, [load])
@@ -77,7 +78,7 @@ export default function Dashboards() {
     setDeleting(true); setDelError(null)
     const { error: err } = await supabase.from('dashboards').delete().eq('id', toDelete.id)
     setDeleting(false)
-    if (err) setDelError('Erro ao excluir: ' + err.message)
+    if (err) setDelError('Erro ao excluir: ' + translateError(err))
     else { setToDelete(null); load() }
   }
 
