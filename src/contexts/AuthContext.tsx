@@ -27,10 +27,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
-async function fetchProfile(userId: string): Promise<Profile | null> {
+async function fetchProfile(userId: string): Promise<{ profile: Profile | null; error: unknown }> {
   const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
-  if (error) return null
-  return data as Profile | null
+  if (error) return { profile: null, error }
+  return { profile: data as Profile | null, error: null }
 }
 
 export const DISABLED_MESSAGE =
@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active) return
       const s = data.session
       if (s) {
-        const p = await fetchProfile(s.user.id)
+        const { profile: p } = await fetchProfile(s.user.id)
         if (!active) return
         if (!p || !p.is_active) {
           await supabase.auth.signOut()
@@ -75,9 +75,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback<AuthContextValue['signIn']>(async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error || !data.session) return { ok: false, error: 'E-mail ou senha inválidos.' }
+    if (error || !data.session) {
+      return { ok: false, error: translateError(error ?? 'Invalid login credentials') }
+    }
 
-    const p = await fetchProfile(data.session.user.id)
+    const { profile: p, error: profileErr } = await fetchProfile(data.session.user.id)
+    if (profileErr) {
+      await supabase.auth.signOut()
+      return { ok: false, error: translateError(profileErr) }
+    }
     if (!p) {
       await supabase.auth.signOut()
       return { ok: false, error: 'Perfil não encontrado. Entre em contato com o suporte.' }
