@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Plus, RefreshCw, ShieldAlert, ShieldCheck, Ban, Clock } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
@@ -10,13 +10,13 @@ import NewClientModal from '../../components/NewClientModal'
 type FilterStatus = 'Todos' | StatusAcesso
 
 function formatDate(iso: string | null | undefined) {
-  if (!iso) return 'â€”'
+  if (!iso) return '—'
   try {
     return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(
       new Date(iso),
     )
   } catch {
-    return 'â€”'
+    return '—'
   }
 }
 
@@ -144,9 +144,9 @@ export default function AccessRequestsTab() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Acessos & AprovaÃ§Ãµes</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Acessos & Aprovações</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Crie novos acessos, aprove ou bloqueie usuÃ¡rios e defina papÃ©is no portal.
+            Crie novos acessos, aprove ou bloqueie usuários e defina papéis no portal.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -207,7 +207,7 @@ export default function AccessRequestsTab() {
         </button>
       </div>
 
-      {/* Filtros rÃ¡pidos */}
+      {/* Filtros rápidos */}
       <div className="flex flex-wrap gap-2">
         {(['Todos', 'Pendente', 'Aprovado', 'Bloqueado'] as FilterStatus[]).map((st) => (
           <button
@@ -244,7 +244,7 @@ export default function AccessRequestsTab() {
                 <th className="px-4 py-3">Papel</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Criado em</th>
-                <th className="px-4 py-3 text-right">AÃ§Ãµes</th>
+                <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
@@ -262,23 +262,23 @@ export default function AccessRequestsTab() {
                     }`}
                   >
                     <td className="px-4 py-3 font-medium">
-                      {u.nome || u.full_name || 'â€”'}
+                      {u.nome || u.full_name || '—'}
                       {isSelf && (
                         <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                          vocÃª
+                          você
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-zinc-400">{u.email}</td>
-                    <td className="px-4 py-3 text-zinc-400">{u.nome_empresa || 'â€”'}</td>
+                    <td className="px-4 py-3 text-zinc-400">{u.nome_empresa || '—'}</td>
                     <td className="px-4 py-3">
                       <select
                         aria-label={`Papel de ${u.email}`}
                         disabled={isSelf || isBusy}
                         title={
                           isSelf
-                            ? 'VocÃª nÃ£o pode rebaixar o seu prÃ³prio papel Master.'
-                            : 'Alterar papel do usuÃ¡rio'
+                            ? 'Você não pode rebaixar o seu próprio papel Master.'
+                            : 'Alterar papel do usuário'
                         }
                         value={currentPapel}
                         onChange={(e) => updatePapel(u, e.target.value as Papel)}
@@ -313,8 +313,8 @@ export default function AccessRequestsTab() {
                             disabled={isSelf || isBusy}
                             title={
                               isSelf
-                                ? 'VocÃª nÃ£o pode bloquear a sua prÃ³pria conta Master.'
-                                : 'Bloquear acesso do usuÃ¡rio'
+                                ? 'Você não pode bloquear a sua própria conta Master.'
+                                : 'Bloquear acesso do usuário'
                             }
                             onClick={() => updateStatus(u, 'Bloqueado')}
                             className="px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
@@ -330,7 +330,7 @@ export default function AccessRequestsTab() {
             </tbody>
           </table>
           {visibleRows.length === 0 && (
-            <EmptyState text="Nenhum usuÃ¡rio encontrado para o filtro selecionado." />
+            <EmptyState text="Nenhum usuário encontrado para o filtro selecionado." />
           )}
         </div>
       )}
@@ -338,7 +338,7 @@ export default function AccessRequestsTab() {
         <NewClientModal
           onClose={() => setCreatingClient(false)}
           onSaved={() => {
-            setFeedback('Convite enviado por e-mail! O cliente definirÃ¡ senha e PIN no primeiro acesso.')
+            setFeedback('Acesso criado com a senha padrão inicial 12345678. O cliente definirá nova senha e PIN no primeiro acesso.')
             load()
           }}
         />
