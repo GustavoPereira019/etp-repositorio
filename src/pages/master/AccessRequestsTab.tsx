@@ -30,20 +30,20 @@ function formatDate(iso: string | null | undefined) {
 function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   if (status === 'Aprovado') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Aprovado
       </span>
     )
   }
   if (status === 'Bloqueado') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
         <span className="h-1.5 w-1.5 rounded-full bg-red-400" /> Bloqueado
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
+    <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Pendente
     </span>
   )
@@ -433,16 +433,16 @@ export default function AccessRequestsTab() {
       {!rows && !error && <Spinner />}
       {rows && (
         <div className="overflow-x-auto rounded-2xl border border-zinc-800">
-          <table className="w-full min-w-[960px] text-left text-sm">
+          <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="px-4 py-3">Nome</th>
-                <th className="px-4 py-3">E-mail</th>
-                <th className="px-4 py-3">Empresa</th>
-                <th className="px-4 py-3">Papel</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Criado em</th>
-                <th className="px-4 py-3 text-right">Ações</th>
+                <th className="px-3 py-3">Nome</th>
+                <th className="px-3 py-3">E-mail</th>
+                <th className="px-3 py-3">Empresa</th>
+                <th className="px-3 py-3">Papel</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3 whitespace-nowrap">Criado em</th>
+                <th className="px-3 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
@@ -459,22 +459,24 @@ export default function AccessRequestsTab() {
                       currentStatus === 'Pendente' ? 'bg-amber-500/[0.03]' : ''
                     }`}
                   >
-                    <td className="px-4 py-3 font-medium">
+                    <td className="max-w-[160px] truncate px-3 py-3 font-medium">
                       {u.nome || u.full_name || '—'}
                       {isSelf && (
-                        <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                        <span className="ml-1.5 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
                           você
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-zinc-400">
-                      <div className="flex items-center gap-1.5">
-                        <span>{u.email}</span>
+                    <td className="px-3 py-3 text-zinc-400">
+                      <div className="flex items-center gap-1">
+                        <ActionTooltip label={u.email}>
+                          <span className="max-w-[200px] truncate">{u.email}</span>
+                        </ActionTooltip>
                         <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
                           <button
                             type="button"
                             onClick={() => copyEmail(u)}
-                            className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                            className="shrink-0 rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
                             aria-label="Copiar e-mail"
                           >
                             {copiedId === u.id ? (
@@ -486,8 +488,10 @@ export default function AccessRequestsTab() {
                         </ActionTooltip>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-zinc-400">{u.nome_empresa || '—'}</td>
-                    <td className="px-4 py-3">
+                    <td className="max-w-[140px] truncate px-3 py-3 text-zinc-400">
+                      {u.nome_empresa || '—'}
+                    </td>
+                    <td className="px-3 py-3">
                       <ActionTooltip
                         label={
                           isSelf
@@ -505,7 +509,7 @@ export default function AccessRequestsTab() {
                               setConfirm({ kind: 'papel', user: u, nextPapel: next })
                             }
                           }}
-                          className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <option value="Comum">Comum</option>
                           <option value="Admin">Admin</option>
@@ -513,22 +517,22 @@ export default function AccessRequestsTab() {
                         </select>
                       </ActionTooltip>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <AccessBadge status={currentStatus} />
                     </td>
-                    <td className="px-4 py-3 text-xs text-zinc-500">
+                    <td className="whitespace-nowrap px-3 py-3 text-xs text-zinc-500">
                       {formatDate(u.criado_em || u.created_at)}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1.5">
+                    <td className="px-3 py-3">
+                      <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                         <ActionTooltip label="Editar perfil do usuário">
                           <Button
                             variant="ghost"
                             disabled={isBusy}
                             onClick={() => setEditingUser(u)}
-                            className="px-2.5 py-1.5 text-xs"
+                            className="whitespace-nowrap px-2.5 py-1.5 text-xs"
                           >
-                            <Pencil size={14} /> Editar Perfil
+                            <Pencil size={13} /> Editar
                           </Button>
                         </ActionTooltip>
                         {currentStatus !== 'Aprovado' && (
@@ -539,9 +543,9 @@ export default function AccessRequestsTab() {
                               onClick={() =>
                                 setConfirm({ kind: 'status', user: u, nextStatus: 'Aprovado' })
                               }
-                              className="px-2.5 py-1.5 text-xs"
+                              className="whitespace-nowrap px-2.5 py-1.5 text-xs"
                             >
-                              <Check size={14} /> Aprovar
+                              <Check size={13} /> Aprovar
                             </Button>
                           </ActionTooltip>
                         )}
@@ -559,9 +563,9 @@ export default function AccessRequestsTab() {
                               onClick={() =>
                                 setConfirm({ kind: 'status', user: u, nextStatus: 'Bloqueado' })
                               }
-                              className="px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
+                              className="whitespace-nowrap px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
                             >
-                              <Ban size={14} /> Bloquear
+                              <Ban size={13} /> Bloquear
                             </Button>
                           </ActionTooltip>
                         )}

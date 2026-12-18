@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { Check, CheckCircle2, Copy, RefreshCw, UserPlus } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import type { Profile } from '../../contexts/AuthContext'
 import type { StatusAcesso } from '../../types'
 import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, inputCls } from '../../components/ui'
 import ActionTooltip from '../../components/ActionTooltip'
+import ConfirmActionModal from '../../components/ConfirmActionModal'
 
 const DEFAULT_INITIAL_PASSWORD = '12345678'
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
@@ -22,20 +23,20 @@ function createTempClient() {
 function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   if (status === 'Aprovado') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Aprovado
       </span>
     )
   }
   if (status === 'Bloqueado') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
         <span className="h-1.5 w-1.5 rounded-full bg-red-400" /> Bloqueado
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
+    <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Pendente
     </span>
   )
@@ -195,11 +196,164 @@ function AdminCreateUserModal({
   )
 }
 
+function AdminEditUserModal({
+  user,
+  company,
+  onClose,
+  onSaved,
+}: {
+  user: Profile
+  company: string
+  onClose: () => void
+  onSaved: (label: string) => void
+}) {
+  const [nome, setNome] = useState(user.nome || user.full_name || '')
+  const [statusAcesso, setStatusAcesso] = useState<'Aprovado' | 'Bloqueado'>(
+    user.status_acesso === 'Bloqueado' ? 'Bloqueado' : 'Aprovado',
+  )
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (!nome.trim()) {
+      setError('Informe o nome completo do usuário.')
+      return
+    }
+    setConfirmOpen(true)
+  }
+
+  async function executeUpdate() {
+    setSaving(true)
+    setError(null)
+    const cleanNome = nome.trim()
+    const { error: rpcError } = await supabase.rpc('admin_editar_usuario_empresa', {
+      p_user_id: user.id,
+      p_nome: cleanNome,
+      p_status_acesso: statusAcesso,
+    })
+    setSaving(false)
+    setConfirmOpen(false)
+
+    if (rpcError) {
+      console.error('[AdminEditUserModal] Erro ao chamar admin_editar_usuario_empresa:', rpcError)
+      setError(translateError(rpcError))
+      return
+    }
+
+    onSaved(cleanNome || user.email)
+    onClose()
+  }
+
+  const isBlocking = statusAcesso === 'Bloqueado'
+
+  return (
+    <>
+      <Modal title="Editar Usuário da Empresa" onClose={onClose}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <ErrorBox message={error} />
+
+          <Field label="Nome Completo">
+            <input
+              required
+              className={inputCls}
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Nome completo"
+            />
+          </Field>
+
+          <Field label="Status de Acesso">
+            <select
+              className={inputCls}
+              value={statusAcesso}
+              onChange={(e) => setStatusAcesso(e.target.value as 'Aprovado' | 'Bloqueado')}
+            >
+              <option value="Aprovado">Aprovado</option>
+              <option value="Bloqueado">Bloqueado</option>
+            </select>
+          </Field>
+
+          <Field label="E-mail">
+            <input
+              disabled
+              readOnly
+              value={user.email}
+              className={`${inputCls} cursor-not-allowed opacity-60`}
+            />
+          </Field>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Empresa">
+              <input
+                disabled
+                readOnly
+                value={company}
+                className={`${inputCls} cursor-not-allowed opacity-60`}
+              />
+            </Field>
+            <Field label="Papel">
+              <input
+                disabled
+                readOnly
+                value="Comum"
+                className={`${inputCls} cursor-not-allowed opacity-60`}
+              />
+            </Field>
+          </div>
+
+          <p className="text-xs text-zinc-500">
+            Somente o Master pode alterar a empresa ou promover o papel de um usuário.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" loading={saving}>
+              Salvar Alterações
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmActionModal
+        open={confirmOpen}
+        title={isBlocking ? 'Bloquear usuário da empresa?' : 'Confirmar alteração de dados?'}
+        description={
+          isBlocking ? (
+            <>
+              Tem certeza que deseja salvar os dados e <strong className="text-red-300">bloquear</strong>{' '}
+              o acesso de <strong className="text-zinc-200">{nome.trim()}</strong> ({user.email})?
+              O usuário perderá acesso imediato ao portal.
+            </>
+          ) : (
+            <>
+              Tem certeza que deseja atualizar os dados de{' '}
+              <strong className="text-zinc-200">{nome.trim()}</strong> ({user.email}) com status{' '}
+              <strong className="text-zinc-100">{statusAcesso}</strong>?
+            </>
+          )
+        }
+        confirmLabel={isBlocking ? 'Sim, bloquear usuário' : 'Sim, salvar alterações'}
+        variant={isBlocking ? 'destructive' : 'primary'}
+        loading={saving}
+        onConfirm={executeUpdate}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
+  )
+}
+
 export default function Clients({ company }: { company: string }) {
   const [rows, setRows] = useState<Profile[] | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [editingUser, setEditingUser] = useState<Profile | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setError(null)
@@ -254,34 +408,45 @@ export default function Clients({ company }: { company: string }) {
       </div>
 
       <ErrorBox message={error} />
+      {feedback && (
+        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+          {feedback}
+        </p>
+      )}
       {!rows && !error && <Spinner />}
 
       {rows && (
         <div className="overflow-x-auto rounded-2xl border border-zinc-800">
-          <table className="w-full min-w-[780px] text-left text-sm">
+          <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="px-4 py-3">Nome</th>
-                <th className="px-4 py-3">E-mail</th>
-                <th className="px-4 py-3">Papel</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Primeiro Acesso</th>
+                <th className="px-3 py-3">Nome</th>
+                <th className="px-3 py-3">E-mail</th>
+                <th className="px-3 py-3">Papel</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3 whitespace-nowrap">Primeiro Acesso</th>
+                <th className="px-3 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
               {rows.map((u) => {
                 const papel = u.papel ?? (u.role === 'admin' ? 'Admin' : 'Comum')
+                const canEdit = papel === 'Comum'
                 return (
                   <tr key={u.id} className="hover:bg-zinc-900/40">
-                    <td className="px-4 py-3 font-medium">{u.nome || u.full_name || '—'}</td>
-                    <td className="px-4 py-3 text-zinc-400">
-                      <div className="flex items-center gap-1.5">
-                        <span>{u.email}</span>
+                    <td className="max-w-[180px] truncate px-3 py-3 font-medium">
+                      {u.nome || u.full_name || '—'}
+                    </td>
+                    <td className="px-3 py-3 text-zinc-400">
+                      <div className="flex items-center gap-1">
+                        <ActionTooltip label={u.email}>
+                          <span className="max-w-[220px] truncate">{u.email}</span>
+                        </ActionTooltip>
                         <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
                           <button
                             type="button"
                             onClick={() => copyEmail(u)}
-                            className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                            className="shrink-0 rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
                             aria-label="Copiar e-mail"
                           >
                             {copiedId === u.id ? (
@@ -293,20 +458,35 @@ export default function Clients({ company }: { company: string }) {
                         </ActionTooltip>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded-md border border-zinc-700 bg-zinc-800/70 px-2 py-0.5 text-xs font-medium text-zinc-300">
+                    <td className="px-3 py-3">
+                      <span className="inline-flex whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/70 px-2 py-0.5 text-xs font-medium text-zinc-300">
                         {papel}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <AccessBadge status={u.status_acesso} />
                     </td>
-                    <td className="px-4 py-3 text-xs">
+                    <td className="whitespace-nowrap px-3 py-3 text-xs">
                       {u.primeiro_acesso ? (
                         <span className="text-amber-300">Aguardando 1º login</span>
                       ) : (
                         <span className="text-emerald-300">Concluído</span>
                       )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                        {canEdit && (
+                          <ActionTooltip label="Editar dados do usuário">
+                            <Button
+                              variant="ghost"
+                              onClick={() => setEditingUser(u)}
+                              className="whitespace-nowrap px-2.5 py-1.5 text-xs"
+                            >
+                              <Pencil size={13} /> Editar
+                            </Button>
+                          </ActionTooltip>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
@@ -324,6 +504,18 @@ export default function Clients({ company }: { company: string }) {
           company={company}
           onClose={() => setCreating(false)}
           onSaved={load}
+        />
+      )}
+
+      {editingUser && (
+        <AdminEditUserModal
+          user={editingUser}
+          company={company}
+          onClose={() => setEditingUser(null)}
+          onSaved={(label) => {
+            setFeedback(`Dados de ${label} atualizados com sucesso.`)
+            load()
+          }}
         />
       )}
     </div>
