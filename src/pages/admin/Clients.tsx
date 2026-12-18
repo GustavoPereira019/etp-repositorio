@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { createClient } from '@supabase/supabase-js'
 import { Check, Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
@@ -11,14 +10,6 @@ import ConfirmActionModal from '../../components/ConfirmActionModal'
 
 const DEFAULT_INITIAL_PASSWORD = '12345678'
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
-
-function createTempClient() {
-  return createClient(
-    import.meta.env.VITE_SUPABASE_URL as string,
-    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
-  )
-}
 
 function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   if (status === 'Aprovado') {
@@ -68,61 +59,26 @@ function AdminCreateUserModal({
 
     setSaving(true)
     try {
-      // Passo 1: cria o usuário no Supabase Auth usando cliente temporário (sem deslogar o Admin)
-      const tempSupabase = createTempClient()
-      const { data, error: signUpError } = await tempSupabase.auth.signUp({
-        email: cleanEmail,
-        password: DEFAULT_INITIAL_PASSWORD,
-        options: { data: { nome: cleanNome, nome_empresa: company } },
-      })
-
-      if (signUpError) {
-        console.error('[AdminCreateUserModal] Erro no signUp:', {
-          email: cleanEmail,
-          company,
-          signUpError,
-        })
-        const msg = signUpError.message.toLowerCase()
-        setError(
-          msg.includes('already') || msg.includes('registered')
-            ? ALREADY_REGISTERED
-            : translateError(signUpError),
-        )
-        return
-      }
-
-      const newUser = data.user
-      if (!newUser?.id) {
-        console.error('[AdminCreateUserModal] signUp não retornou user.id:', data)
-        setError('Não foi possível criar o usuário. Tente novamente.')
-        return
-      }
-
-      if (Array.isArray(newUser.identities) && newUser.identities.length === 0) {
-        console.error('[AdminCreateUserModal] E-mail já cadastrado (identities vazio):', newUser)
-        setError(ALREADY_REGISTERED)
-        return
-      }
-
-      // Passo 2: vincula/aprova exclusivamente via RPC segura do Admin
-      const { error: rpcError } = await supabase.rpc('admin_cadastrar_usuario_empresa', {
-        p_user_id: newUser.id,
+      const { error: rpcError } = await supabase.rpc('admin_criar_usuario_empresa_completo', {
         p_nome: cleanNome,
         p_email: cleanEmail,
       })
 
       if (rpcError) {
-        console.error('[AdminCreateUserModal] Erro no RPC admin_cadastrar_usuario_empresa:', {
-          userId: newUser.id,
+        console.error('[AdminCreateUserModal] Erro no RPC admin_criar_usuario_empresa_completo:', {
           email: cleanEmail,
           company,
           rpcError,
         })
-        setError(translateError(rpcError))
+        const msg = (rpcError.message ?? '').toLowerCase()
+        setError(
+          msg.includes('já possui cadastro') || msg.includes('ja possui cadastro')
+            ? ALREADY_REGISTERED
+            : translateError(rpcError),
+        )
         return
       }
 
-      // Passo 4: fecha o modal, atualiza a listagem e exibe confirmação
       onSaved(cleanNome, cleanEmail)
       onClose()
     } catch (err) {
