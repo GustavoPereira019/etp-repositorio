@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { Check, CheckCircle2, Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react'
+import { Check, Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import type { Profile } from '../../contexts/AuthContext'
@@ -49,13 +49,12 @@ function AdminCreateUserModal({
 }: {
   company: string
   onClose: () => void
-  onSaved: () => void
+  onSaved: (nome: string, email: string) => void
 }) {
   const [nome, setNome] = useState('')
   const [email, setEmail] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [createdEmail, setCreatedEmail] = useState<string | null>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -69,6 +68,7 @@ function AdminCreateUserModal({
 
     setSaving(true)
     try {
+      // Passo 1: cria o usuário no Supabase Auth usando cliente temporário (sem deslogar o Admin)
       const tempSupabase = createTempClient()
       const { data, error: signUpError } = await tempSupabase.auth.signUp({
         email: cleanEmail,
@@ -77,7 +77,11 @@ function AdminCreateUserModal({
       })
 
       if (signUpError) {
-        console.error('[AdminCreateUserModal] Erro no signUp:', signUpError)
+        console.error('[AdminCreateUserModal] Erro no signUp:', {
+          email: cleanEmail,
+          company,
+          signUpError,
+        })
         const msg = signUpError.message.toLowerCase()
         setError(
           msg.includes('already') || msg.includes('registered')
@@ -89,7 +93,7 @@ function AdminCreateUserModal({
 
       const newUser = data.user
       if (!newUser?.id) {
-        console.error('[AdminCreateUserModal] signUp sem usuário:', data)
+        console.error('[AdminCreateUserModal] signUp não retornou user.id:', data)
         setError('Não foi possível criar o usuário. Tente novamente.')
         return
       }
@@ -100,6 +104,7 @@ function AdminCreateUserModal({
         return
       }
 
+      // Passo 2: vincula/aprova exclusivamente via RPC segura do Admin
       const { error: rpcError } = await supabase.rpc('admin_cadastrar_usuario_empresa', {
         p_user_id: newUser.id,
         p_nome: cleanNome,
@@ -107,15 +112,21 @@ function AdminCreateUserModal({
       })
 
       if (rpcError) {
-        console.error('[AdminCreateUserModal] Erro no RPC admin_cadastrar_usuario_empresa:', rpcError)
+        console.error('[AdminCreateUserModal] Erro no RPC admin_cadastrar_usuario_empresa:', {
+          userId: newUser.id,
+          email: cleanEmail,
+          company,
+          rpcError,
+        })
         setError(translateError(rpcError))
         return
       }
 
-      setCreatedEmail(cleanEmail)
-      onSaved()
+      // Passo 4: fecha o modal, atualiza a listagem e exibe confirmação
+      onSaved(cleanNome, cleanEmail)
+      onClose()
     } catch (err) {
-      console.error('[AdminCreateUserModal] Exceção ao cadastrar usuário:', err)
+      console.error('[AdminCreateUserModal] Exceção inesperada ao cadastrar usuário:', err)
       setError(translateError(err))
     } finally {
       setSaving(false)
@@ -124,74 +135,49 @@ function AdminCreateUserModal({
 
   return (
     <Modal title="Cadastrar Usuário da Empresa" onClose={onClose}>
-      {createdEmail ? (
-        <div className="space-y-5">
-          <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-200">
-            <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-emerald-400" />
-            <div>
-              <p className="font-medium">Usuário cadastrado com sucesso!</p>
-              <p className="mt-1 text-emerald-200/80">
-                O acesso de <strong className="text-emerald-100">{createdEmail}</strong> foi criado
-                na empresa <strong className="text-emerald-100">{company}</strong> com papel{' '}
-                <strong>Comum</strong> e senha padrão inicial{' '}
-                <code className="rounded bg-black/30 px-1.5 py-0.5 font-mono text-emerald-100">
-                  {DEFAULT_INITIAL_PASSWORD}
-                </code>
-                . No primeiro login, o usuário deverá definir nova senha e PIN de 6 dígitos.
-              </p>
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <Button variant="primary" onClick={onClose}>
-              Concluir
-            </Button>
-          </div>
+      <form onSubmit={submit} className="space-y-4">
+        <ErrorBox message={error} />
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-400">
+          O usuário será criado com papel <strong className="text-zinc-200">Comum</strong> e senha
+          inicial padrão <code className="font-mono text-zinc-200">{DEFAULT_INITIAL_PASSWORD}</code>.
+          No primeiro login, ele trocará a senha e cadastrará o PIN de 6 dígitos.
+        </p>
+        <Field label="Nome Completo">
+          <input
+            required
+            className={inputCls}
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            placeholder="Nome do colaborador"
+          />
+        </Field>
+        <Field label="E-mail">
+          <input
+            required
+            type="email"
+            className={inputCls}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="colaborador@empresa.com"
+          />
+        </Field>
+        <Field label="Empresa" hint="Vinculada automaticamente à sua conta de administrador.">
+          <input
+            disabled
+            readOnly
+            value={company}
+            className={`${inputCls} cursor-not-allowed opacity-60`}
+          />
+        </Field>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={saving}>
+            <UserPlus size={15} /> Cadastrar Usuário
+          </Button>
         </div>
-      ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <ErrorBox message={error} />
-          <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-400">
-            O usuário será criado com papel <strong className="text-zinc-200">Comum</strong> e senha
-            inicial padrão <code className="font-mono text-zinc-200">{DEFAULT_INITIAL_PASSWORD}</code>.
-            No primeiro login, ele trocará a senha e cadastrará o PIN de 6 dígitos.
-          </p>
-          <Field label="Nome Completo">
-            <input
-              required
-              className={inputCls}
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              placeholder="Nome do colaborador"
-            />
-          </Field>
-          <Field label="E-mail">
-            <input
-              required
-              type="email"
-              className={inputCls}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="colaborador@empresa.com"
-            />
-          </Field>
-          <Field label="Empresa" hint="Vinculada automaticamente à sua conta de administrador.">
-            <input
-              disabled
-              readOnly
-              value={company}
-              className={`${inputCls} cursor-not-allowed opacity-60`}
-            />
-          </Field>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" variant="primary" loading={saving}>
-              <UserPlus size={15} /> Cadastrar Usuário
-            </Button>
-          </div>
-        </form>
-      )}
+      </form>
     </Modal>
   )
 }
@@ -503,7 +489,12 @@ export default function Clients({ company }: { company: string }) {
         <AdminCreateUserModal
           company={company}
           onClose={() => setCreating(false)}
-          onSaved={load}
+          onSaved={(userName, userEmail) => {
+            setFeedback(
+              `Usuário ${userName} (${userEmail}) cadastrado em ${company} com papel Comum e senha inicial 12345678.`,
+            )
+            load()
+          }}
         />
       )}
 
