@@ -632,12 +632,12 @@ export default function Clients({ company }: { company: string }) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="px-3 py-3">Nome</th>
-                <th className="px-3 py-3">E-mail</th>
-                <th className="px-3 py-3">Papel</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3 whitespace-nowrap">Primeiro Acesso</th>
-                <th className="px-3 py-3 text-right">Ações</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Nome</th>
+                <th className="whitespace-nowrap px-4 py-3.5">E-mail</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Papel</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Status</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Primeiro Acesso</th>
+                <th className="whitespace-nowrap px-4 py-3.5 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
@@ -649,13 +649,13 @@ export default function Clients({ company }: { company: string }) {
 
                 return (
                   <tr key={u.id} className="hover:bg-zinc-900/40">
-                    <td className="max-w-[160px] truncate px-3 py-3 font-medium">
+                    <td className="whitespace-nowrap px-4 py-3.5 font-medium">
                       {u.nome || u.full_name || '—'}
                     </td>
-                    <td className="px-3 py-3 text-zinc-400">
-                      <div className="flex items-center gap-1">
+                    <td className="px-4 py-3.5 text-zinc-400">
+                      <div className="flex items-center gap-1.5">
                         <ActionTooltip label={u.email}>
-                          <span className="max-w-[200px] truncate">{u.email}</span>
+                          <span className="max-w-[260px] truncate xl:max-w-none">{u.email}</span>
                         </ActionTooltip>
                         <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
                           <button
@@ -673,22 +673,22 @@ export default function Clients({ company }: { company: string }) {
                         </ActionTooltip>
                       </div>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <span className="inline-flex whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/70 px-2 py-0.5 text-xs font-medium text-zinc-300">
                         {papel}
                       </span>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <AccessBadge status={u.status_acesso} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs">
                       {u.primeiro_acesso ? (
                         <span className="text-amber-300">Aguardando 1º login</span>
                       ) : (
                         <span className="text-emerald-300">Concluído</span>
                       )}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                         {canManage && (
                           <>

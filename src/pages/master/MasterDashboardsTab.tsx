@@ -449,7 +449,7 @@ export default function MasterDashboardsTab() {
 
         {dashboards && (
           <div className="overflow-x-auto rounded-2xl border border-zinc-800">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full text-left text-sm">
               <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">Título</th>
@@ -527,7 +527,7 @@ export default function MasterDashboardsTab() {
 
         {approvedUsers && (
           <div className="overflow-x-auto rounded-2xl border border-zinc-800">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full text-left text-sm">
               <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">Usuário</th>

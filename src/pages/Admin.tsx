@@ -145,7 +145,7 @@ export default function Admin() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 py-8 lg:px-10">
+      <main className="mx-auto w-full max-w-[1600px] px-6 py-8 lg:px-10">
         {!company ? (
           <div className="mx-auto max-w-lg rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-200">
             <div className="flex items-start gap-3">

@@ -126,7 +126,7 @@ export default function Master() {
           Master
         </span>
       </header>
-      <main className="mx-auto max-w-6xl px-5 py-8 lg:px-10">
+      <main className="mx-auto w-full max-w-[1600px] px-6 py-8 lg:px-10">
         <Routes>
           <Route index element={<AccessRequestsTab />} />
           <Route path="solicitacoes-dados" element={<DataRequestsTab />} />

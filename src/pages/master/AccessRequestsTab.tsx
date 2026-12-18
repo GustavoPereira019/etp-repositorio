@@ -554,13 +554,13 @@ export default function AccessRequestsTab() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="px-3 py-3">Nome</th>
-                <th className="px-3 py-3">E-mail</th>
-                <th className="px-3 py-3">Empresa</th>
-                <th className="px-3 py-3">Papel</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3 whitespace-nowrap">Criado em</th>
-                <th className="px-3 py-3 text-right">Ações</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Nome</th>
+                <th className="whitespace-nowrap px-4 py-3.5">E-mail</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Empresa</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Papel</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Status</th>
+                <th className="whitespace-nowrap px-4 py-3.5">Criado em</th>
+                <th className="whitespace-nowrap px-4 py-3.5 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
@@ -577,18 +577,20 @@ export default function AccessRequestsTab() {
                       currentStatus === 'Pendente' ? 'bg-amber-500/[0.03]' : ''
                     }`}
                   >
-                    <td className="max-w-[160px] truncate px-3 py-3 font-medium">
-                      {u.nome || u.full_name || '—'}
-                      {isSelf && (
-                        <span className="ml-1.5 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                          você
-                        </span>
-                      )}
+                    <td className="whitespace-nowrap px-4 py-3.5 font-medium">
+                      <div className="flex items-center gap-2">
+                        <span>{u.nome || u.full_name || '—'}</span>
+                        {isSelf && (
+                          <span className="shrink-0 whitespace-nowrap rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                            você
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="px-3 py-3 text-zinc-400">
-                      <div className="flex items-center gap-1">
+                    <td className="px-4 py-3.5 text-zinc-400">
+                      <div className="flex items-center gap-1.5">
                         <ActionTooltip label={u.email}>
-                          <span className="max-w-[200px] truncate">{u.email}</span>
+                          <span className="max-w-[260px] truncate xl:max-w-none">{u.email}</span>
                         </ActionTooltip>
                         <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
                           <button
@@ -606,10 +608,10 @@ export default function AccessRequestsTab() {
                         </ActionTooltip>
                       </div>
                     </td>
-                    <td className="max-w-[140px] truncate px-3 py-3 text-zinc-400">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-zinc-400">
                       {u.nome_empresa || '—'}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <ActionTooltip
                         label={
                           isSelf
@@ -627,7 +629,7 @@ export default function AccessRequestsTab() {
                               setConfirm({ kind: 'papel', user: u, nextPapel: next })
                             }
                           }}
-                          className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <option value="Comum">Comum</option>
                           <option value="Admin">Admin</option>
@@ -635,13 +637,13 @@ export default function AccessRequestsTab() {
                         </select>
                       </ActionTooltip>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <AccessBadge status={currentStatus} motivoRecusa={u.motivo_recusa} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs text-zinc-500">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-zinc-500">
                       {formatDate(u.criado_em || u.created_at)}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                         <ActionTooltip label="Editar perfil do usuário">
                           <Button
