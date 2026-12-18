@@ -1,10 +1,23 @@
 import { useState, type FormEvent } from 'react'
-import { FunctionsHttpError } from '@supabase/supabase-js'
-import { CheckCircle2, Mail, ShieldAlert } from 'lucide-react'
+import { createClient } from '@supabase/supabase-js'
+import { CheckCircle2, ShieldAlert, UserPlus } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { translateError } from '../lib/errorTranslator'
 import { useAuth } from '../contexts/AuthContext'
 import { Button, ErrorBox, Field, Modal, inputCls } from './ui'
+
+export const DEFAULT_INITIAL_PASSWORD = '12345678'
+
+const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
+
+/** Cliente temporário: não persiste sessão, para não deslogar o Master ao criar o usuário. */
+function createTempClient() {
+  return createClient(
+    import.meta.env.VITE_SUPABASE_URL as string,
+    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+  )
+}
 
 export default function NewClientModal({
   onClose,
@@ -21,7 +34,7 @@ export default function NewClientModal({
   const [nomeEmpresa, setNomeEmpresa] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [invitedEmail, setInvitedEmail] = useState<string | null>(null)
+  const [createdEmail, setCreatedEmail] = useState<string | null>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -32,60 +45,69 @@ export default function NewClientModal({
     const cleanEmail = email.trim().toLowerCase()
     const cleanEmpresa = nomeEmpresa.trim()
 
-    if (!cleanNome) {
-      setError('Informe o nome completo do cliente.')
-      return
-    }
-    if (!cleanEmail) {
-      setError('Informe um e-mail válido.')
+    if (!cleanNome || !cleanEmail) {
+      setError('Informe o nome completo e o e-mail do cliente.')
       return
     }
 
     setSaving(true)
     try {
-      const { data, error: fnError } = await supabase.functions.invoke('admin-create-user', {
-        body: {
-          nome: cleanNome,
-          email: cleanEmail,
-          nome_empresa: cleanEmpresa || null,
-        },
+      const tempSupabase = createTempClient()
+      const { data, error: signUpError } = await tempSupabase.auth.signUp({
+        email: cleanEmail,
+        password: DEFAULT_INITIAL_PASSWORD,
+        options: { data: { nome: cleanNome, nome_empresa: cleanEmpresa } },
       })
 
-      if (fnError) {
-        let serverDetail: unknown = null
-        if (fnError instanceof FunctionsHttpError) {
-          try {
-            serverDetail = await fnError.context.json()
-          } catch {
-            try {
-              serverDetail = await fnError.context.text()
-            } catch {
-              /* ignora */
-            }
-          }
-        }
-        console.error('[NewClientModal] Erro ao invocar admin-create-user:', {
-          error: fnError,
-          serverDetail,
-        })
-        const rawErr =
-          serverDetail && typeof serverDetail === 'object' && 'error' in serverDetail
-            ? (serverDetail as { error: unknown }).error
-            : fnError
-        setError(translateError(rawErr))
+      if (signUpError) {
+        console.error('[NewClientModal] Erro no signUp do cliente:', signUpError)
+        const msg = signUpError.message.toLowerCase()
+        setError(
+          msg.includes('already') || msg.includes('registered')
+            ? ALREADY_REGISTERED
+            : translateError(signUpError),
+        )
         return
       }
 
-      if (data && typeof data === 'object' && 'error' in data && data.error) {
-        console.error('[NewClientModal] Erro retornado por admin-create-user:', data)
-        setError(translateError((data as { error: unknown }).error))
+      const newUser = data.user
+      if (!newUser?.id) {
+        console.error('[NewClientModal] signUp sem usuário retornado:', data)
+        setError('Não foi possível criar o acesso. Tente novamente.')
         return
       }
 
-      setInvitedEmail(cleanEmail)
+      // E-mail já cadastrado: com confirmação ativa o Supabase devolve usuário sem identities
+      if (Array.isArray(newUser.identities) && newUser.identities.length === 0) {
+        console.error('[NewClientModal] E-mail já cadastrado (identities vazio):', newUser)
+        setError(ALREADY_REGISTERED)
+        return
+      }
+
+      // Cliente principal (logado como Master) grava o perfil
+      const { error: profileError } = await supabase.from('profiles').upsert({
+        id: newUser.id,
+        nome: cleanNome,
+        full_name: cleanNome,
+        email: cleanEmail,
+        nome_empresa: cleanEmpresa || null,
+        papel: 'Comum',
+        role: 'client',
+        status_acesso: 'Aprovado',
+        is_active: true,
+        primeiro_acesso: true,
+      })
+
+      if (profileError) {
+        console.error('[NewClientModal] Erro ao gravar perfil em profiles:', profileError)
+        setError(translateError(profileError))
+        return
+      }
+
+      setCreatedEmail(cleanEmail)
       onSaved()
     } catch (err) {
-      console.error('[NewClientModal] Exceção ao enviar convite via admin-create-user:', err)
+      console.error('[NewClientModal] Exceção ao criar cliente:', err)
       setError(translateError(err))
     } finally {
       setSaving(false)
@@ -93,7 +115,7 @@ export default function NewClientModal({
   }
 
   return (
-    <Modal title="Novo Cliente / Convidar Acesso" onClose={onClose}>
+    <Modal title="Novo Cliente" onClose={onClose}>
       {!isMaster ? (
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
@@ -101,7 +123,7 @@ export default function NewClientModal({
             <div>
               <p className="font-medium">Ação exclusiva do Master</p>
               <p className="mt-1 text-amber-200/80">
-                Apenas usuários com perfil Master podem convidar novos clientes.
+                Apenas usuários com perfil Master podem criar novos acessos.
               </p>
             </div>
           </div>
@@ -111,16 +133,20 @@ export default function NewClientModal({
             </Button>
           </div>
         </div>
-      ) : invitedEmail ? (
+      ) : createdEmail ? (
         <div className="space-y-5">
           <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-200">
             <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-emerald-400" />
             <div>
-              <p className="font-medium">Convite enviado por e-mail!</p>
+              <p className="font-medium">Acesso criado com sucesso!</p>
               <p className="mt-1 text-emerald-200/80">
-                Um e-mail de convite foi enviado para{' '}
-                <strong className="text-emerald-100">{invitedEmail}</strong> com o link para o
-                cliente definir a própria senha e cadastrar o PIN de segurança de 6 dígitos.
+                O acesso de <strong className="text-emerald-100">{createdEmail}</strong> foi criado
+                com a senha padrão inicial{' '}
+                <code className="rounded bg-black/30 px-1.5 py-0.5 font-mono text-emerald-100">
+                  {DEFAULT_INITIAL_PASSWORD}
+                </code>
+                . No primeiro login, o cliente deverá criar uma nova senha e cadastrar o PIN de 6
+                dígitos.
               </p>
             </div>
           </div>
@@ -133,9 +159,10 @@ export default function NewClientModal({
       ) : (
         <form onSubmit={submit} className="space-y-4">
           <ErrorBox message={error} />
-          <p className="text-xs text-zinc-400">
-            O cliente receberá um e-mail de convite seguro para criar a própria senha e cadastrar o
-            PIN de 6 dígitos no primeiro acesso.
+          <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-400">
+            O acesso será criado com a senha padrão inicial{' '}
+            <code className="font-mono text-zinc-200">{DEFAULT_INITIAL_PASSWORD}</code>. No primeiro
+            login, o cliente deverá criar uma nova senha e cadastrar o PIN de 6 dígitos.
           </p>
           <Field label="Nome Completo">
             <input
@@ -169,7 +196,7 @@ export default function NewClientModal({
               Cancelar
             </Button>
             <Button type="submit" variant="primary" loading={saving}>
-              <Mail size={15} /> Enviar Convite
+              <UserPlus size={15} /> Criar Acesso
             </Button>
           </div>
         </form>

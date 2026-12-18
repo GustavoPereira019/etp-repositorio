@@ -82,6 +82,10 @@ export default function FirstAccess() {
       setError('As senhas informadas não coincidem.')
       return
     }
+    if (password === '12345678') {
+      setError('Escolha uma senha diferente da senha padrão inicial (12345678).')
+      return
+    }
 
     setSubmitting(true)
     const res = await updatePassword(password)
