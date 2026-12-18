@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createClient } from '@supabase/supabase-js'
 import {
   AlertTriangle,
   Ban,
+  Building2,
   Check,
   Copy,
   Pencil,
@@ -20,6 +22,15 @@ import ConfirmActionModal from '../../components/ConfirmActionModal'
 
 const DEFAULT_INITIAL_PASSWORD = '12345678'
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
+
+/** Cliente temporário idêntico ao do Master: não persiste sessão para não deslogar o Admin. */
+function createTempClient() {
+  return createClient(
+    import.meta.env.VITE_SUPABASE_URL as string,
+    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+  )
+}
 
 function formatDate(iso: string) {
   try {
@@ -99,39 +110,71 @@ function AdminCreateUserModal({
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError(null)
-    const cleanNome = nome.trim()
-    const cleanEmail = email.trim().toLowerCase()
-    if (!cleanNome || !cleanEmail) {
+    const nomeLimpo = nome.trim()
+    const emailLimpo = email.trim().toLowerCase()
+    if (!nomeLimpo || !emailLimpo) {
       setError('Informe o nome completo e o e-mail do usuário.')
       return
     }
 
     setSaving(true)
     try {
-      const { error: rpcError } = await supabase.rpc('admin_criar_usuario_empresa_completo', {
-        p_nome: cleanNome,
-        p_email: cleanEmail,
+      // Passo 1: cria o usuário no Supabase Auth usando cliente temporário (sem deslogar o Admin)
+      const tempSupabase = createTempClient()
+      const { data, error: signUpError } = await tempSupabase.auth.signUp({
+        email: emailLimpo,
+        password: DEFAULT_INITIAL_PASSWORD,
+        options: {
+          data: {
+            nome: nomeLimpo,
+            nome_empresa: company,
+          },
+        },
       })
 
-      if (rpcError) {
-        console.error('[AdminCreateUserModal] Erro no RPC admin_criar_usuario_empresa_completo:', {
-          email: cleanEmail,
-          company,
-          rpcError,
-        })
-        const msg = (rpcError.message ?? '').toLowerCase()
+      // Passo 2: valida erros de cadastro e e-mail já existente
+      if (signUpError) {
+        console.error('[AdminCreateUserModal] Erro no signUp:', signUpError)
+        const msg = signUpError.message.toLowerCase()
         setError(
-          msg.includes('já possui cadastro') || msg.includes('ja possui cadastro')
+          msg.includes('already') || msg.includes('registered')
             ? ALREADY_REGISTERED
-            : translateError(rpcError),
+            : translateError(signUpError),
         )
         return
       }
 
-      onSaved(cleanNome, cleanEmail)
+      if (!data.user?.id) {
+        console.error('[AdminCreateUserModal] signUp sem usuário retornado:', data)
+        setError('Não foi possível criar o usuário. Tente novamente.')
+        return
+      }
+
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        console.error('[AdminCreateUserModal] E-mail já cadastrado (identities vazio):', data.user)
+        setError(ALREADY_REGISTERED)
+        return
+      }
+
+      // Passo 3: vincula/atualiza o perfil via RPC segura do Admin
+      const { error: rpcError } = await supabase.rpc('admin_cadastrar_usuario_empresa', {
+        p_user_id: data.user.id,
+        p_nome: nomeLimpo,
+        p_email: emailLimpo,
+      })
+
+      // Passo 4: exibe rpcError.message para diagnóstico claro
+      if (rpcError) {
+        console.error('Erro RPC admin:', rpcError)
+        setError(rpcError.message || translateError(rpcError))
+        return
+      }
+
+      // Passo 5: fecha modal, atualiza listagem e exibe confirmação
+      onSaved(nomeLimpo, emailLimpo)
       onClose()
     } catch (err) {
-      console.error('[AdminCreateUserModal] Exceção inesperada ao cadastrar usuário:', err)
+      console.error('[AdminCreateUserModal] Exceção ao cadastrar usuário:', err)
       setError(translateError(err))
     } finally {
       setSaving(false)
@@ -142,7 +185,13 @@ function AdminCreateUserModal({
     <Modal title="Cadastrar Usuário da Empresa" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <ErrorBox message={error} />
-        <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-400">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+          <span className="text-zinc-400">Empresa vinculada automaticamente:</span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-brand">
+            <Building2 size={13} /> {company}
+          </span>
+        </div>
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs text-zinc-400">
           O usuário será criado com papel <strong className="text-zinc-200">Comum</strong> e senha
           inicial padrão <code className="font-mono text-zinc-200">{DEFAULT_INITIAL_PASSWORD}</code>.
           No primeiro login, ele trocará a senha e cadastrará o PIN de 6 dígitos.
@@ -164,14 +213,6 @@ function AdminCreateUserModal({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="colaborador@empresa.com"
-          />
-        </Field>
-        <Field label="Empresa" hint="Vinculada automaticamente à sua conta de administrador.">
-          <input
-            disabled
-            readOnly
-            value={company}
-            className={`${inputCls} cursor-not-allowed opacity-60`}
           />
         </Field>
         <div className="flex justify-end gap-2 pt-2">
