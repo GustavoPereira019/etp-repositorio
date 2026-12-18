@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Building2, Check, ExternalLink, RefreshCw, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Building2, Check, ExternalLink, RefreshCw, XCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import type { Profile } from '../../contexts/AuthContext'
 import type { SolicitacaoAlteracaoRow, SolicitacaoPainelRow } from '../../types'
-import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
+import { Button, EmptyState, ErrorBox, Modal, Spinner, inputCls } from '../../components/ui'
 import ConfirmActionModal from '../../components/ConfirmActionModal'
 import ActionTooltip from '../../components/ActionTooltip'
 
@@ -18,17 +18,44 @@ function formatDate(iso: string) {
   }
 }
 
+type DashFilter = 'Todos' | 'Pendente' | 'Aprovado' | 'Recusado'
+
 type PendingDecision =
   | { scope: 'data'; kind: 'approve' | 'reject'; item: SolicitacaoAlteracaoRow }
-  | { scope: 'dashboard'; kind: 'approve' | 'reject'; item: SolicitacaoPainelRow }
+  | { scope: 'dashboard'; kind: 'approve'; item: SolicitacaoPainelRow }
   | null
+
+function DashStatusBadge({ status }: { status: SolicitacaoPainelRow['status'] }) {
+  if (status === 'Aprovado') {
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
+        Aprovado
+      </span>
+    )
+  }
+  if (status === 'Recusado') {
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
+        Recusado
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
+      Pendente
+    </span>
+  )
+}
 
 export default function DataRequestsTab() {
   const [rows, setRows] = useState<SolicitacaoAlteracaoRow[] | null>(null)
   const [dashRequests, setDashRequests] = useState<SolicitacaoPainelRow[] | null>(null)
+  const [dashFilter, setDashFilter] = useState<DashFilter>('Todos')
   const [profilesById, setProfilesById] = useState<Record<string, Profile>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
   const [decision, setDecision] = useState<PendingDecision>(null)
+  const [rejectingDash, setRejectingDash] = useState<SolicitacaoPainelRow | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -43,7 +70,6 @@ export default function DataRequestsTab() {
       supabase
         .from('solicitacoes_paineis')
         .select('*')
-        .eq('status', 'Pendente')
         .order('created_at', { ascending: false }),
       supabase.from('profiles').select('id, nome, full_name, email, nome_empresa'),
     ])
@@ -65,6 +91,22 @@ export default function DataRequestsTab() {
   useEffect(() => {
     load()
   }, [load])
+
+  const dashCounts = useMemo(() => {
+    const list = dashRequests ?? []
+    return {
+      Todos: list.length,
+      Pendente: list.filter((r) => r.status === 'Pendente').length,
+      Aprovado: list.filter((r) => r.status === 'Aprovado').length,
+      Recusado: list.filter((r) => r.status === 'Recusado').length,
+    }
+  }, [dashRequests])
+
+  const visibleDashRequests = useMemo(() => {
+    const list = dashRequests ?? []
+    if (dashFilter === 'Todos') return list
+    return list.filter((r) => r.status === dashFilter)
+  }, [dashRequests, dashFilter])
 
   async function executeDecision() {
     if (!decision) return
@@ -104,25 +146,52 @@ export default function DataRequestsTab() {
       return
     }
 
-    // Solicitação de novo painel (solicitacoes_paineis)
-    const nextStatus = decision.kind === 'approve' ? 'Aprovado' : 'Recusado'
-    const { error: err } = await supabase
-      .from('solicitacoes_paineis')
-      .update({ status: nextStatus })
-      .eq('id', decision.item.id)
+    // Aprovar solicitação de painel (pendente ou previamente recusada)
+    const { error: err } = await supabase.rpc('master_decidir_solicitacao_painel', {
+      p_id: decision.item.id,
+      p_status: 'Aprovado',
+      p_observacao_master: null,
+    })
     setBusyId(null)
     setDecision(null)
     if (err) {
       setError(translateError(err))
       return
     }
-    setFeedback(
-      nextStatus === 'Aprovado'
-        ? `Solicitação de painel "${decision.item.titulo_painel}" marcada como Aprovada.`
-        : `Solicitação de painel "${decision.item.titulo_painel}" marcada como Recusada.`,
-    )
+    setFeedback(`Solicitação de painel "${decision.item.titulo_painel}" aprovada com sucesso.`)
     load()
   }
+
+  async function confirmRejectDash() {
+    if (!rejectingDash) return
+    setBusyId(rejectingDash.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase.rpc('master_decidir_solicitacao_painel', {
+      p_id: rejectingDash.id,
+      p_status: 'Recusado',
+      p_observacao_master: rejectReason.trim() || null,
+    })
+
+    setBusyId(null)
+    if (err) {
+      setError(translateError(err))
+      return
+    }
+    const title = rejectingDash.titulo_painel
+    setRejectingDash(null)
+    setRejectReason('')
+    setFeedback(`Solicitação de painel "${title}" recusada com mensagem registrada.`)
+    load()
+  }
+
+  const filterLabels: { key: DashFilter; label: string }[] = [
+    { key: 'Todos', label: 'Todos' },
+    { key: 'Pendente', label: 'Pendentes' },
+    { key: 'Aprovado', label: 'Aprovados' },
+    { key: 'Recusado', label: 'Recusados' },
+  ]
 
   return (
     <div className="space-y-10">
@@ -130,10 +199,10 @@ export default function DataRequestsTab() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Solicitações</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Pedidos pendentes de novos painéis (Admins) e alterações de dados aguardando o Master.
+            Pedidos de novos painéis (Admins) e alterações de dados aguardando decisão do Master.
           </p>
         </div>
-        <ActionTooltip label="Atualizar solicitações pendentes">
+        <ActionTooltip label="Atualizar solicitações">
           <Button onClick={load}>
             <RefreshCw size={15} /> Atualizar
           </Button>
@@ -149,25 +218,50 @@ export default function DataRequestsTab() {
 
       {/* Seção 1: Solicitações de Novos Painéis enviadas por Admins */}
       <section className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Solicitações de Novos Painéis</h2>
-          <p className="text-xs text-zinc-400">
-            Pedidos enviados por administradores de empresas (<code>solicitacoes_paineis</code>).
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Solicitações de Novos Painéis</h2>
+            <p className="text-xs text-zinc-400">
+              Pedidos enviados por administradores de empresas (<code>solicitacoes_paineis</code>).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {filterLabels.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDashFilter(key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  dashFilter === key
+                    ? 'bg-zinc-800 text-white'
+                    : 'border border-zinc-800 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="rounded bg-zinc-950/70 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                  {dashCounts[key]}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {!dashRequests && !error && <Spinner />}
-        {dashRequests && dashRequests.length === 0 && (
+        {dashRequests && visibleDashRequests.length === 0 && (
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
-            <EmptyState text="Nenhuma solicitação de novo painel pendente." />
+            <EmptyState text="Nenhuma solicitação de painel encontrada para este filtro." />
           </div>
         )}
 
-        {dashRequests && dashRequests.length > 0 && (
+        {dashRequests && visibleDashRequests.length > 0 && (
           <div className="space-y-3">
-            {dashRequests.map((req) => {
+            {visibleDashRequests.map((req) => {
               const admin = profilesById[req.admin_id]
               const isBusy = busyId === req.id
+              const canApprove = req.status === 'Pendente' || req.status === 'Recusado'
+              const canReject = req.status === 'Pendente'
+
               return (
                 <div
                   key={req.id}
@@ -180,6 +274,7 @@ export default function DataRequestsTab() {
                           <Building2 size={12} /> {req.nome_empresa}
                         </span>
                         <h3 className="font-semibold text-zinc-100">{req.titulo_painel}</h3>
+                        <DashStatusBadge status={req.status} />
                       </div>
                       <p className="text-xs text-zinc-400">
                         Solicitante:{' '}
@@ -189,36 +284,60 @@ export default function DataRequestsTab() {
                         · {formatDate(req.created_at)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <ActionTooltip label="Recusar solicitação de painel">
-                        <Button
-                          variant="ghost"
-                          disabled={isBusy}
-                          onClick={() =>
-                            setDecision({ scope: 'dashboard', kind: 'reject', item: req })
+                    <div className="flex items-center gap-2 whitespace-nowrap">
+                      {canReject && (
+                        <ActionTooltip label="Recusar solicitação com motivo">
+                          <Button
+                            variant="ghost"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectReason(req.observacao_master ?? '')
+                              setRejectingDash(req)
+                            }}
+                            className="whitespace-nowrap text-red-400 hover:text-red-300"
+                          >
+                            <XCircle size={15} /> Recusar
+                          </Button>
+                        </ActionTooltip>
+                      )}
+                      {canApprove && (
+                        <ActionTooltip
+                          label={
+                            req.status === 'Recusado'
+                              ? 'Reaprovar solicitação previamente recusada'
+                              : 'Aprovar solicitação de painel'
                           }
-                          className="text-red-400 hover:text-red-300"
                         >
-                          <XCircle size={15} /> Recusar
-                        </Button>
-                      </ActionTooltip>
-                      <ActionTooltip label="Aprovar solicitação de painel">
-                        <Button
-                          variant="primary"
-                          loading={isBusy}
-                          onClick={() =>
-                            setDecision({ scope: 'dashboard', kind: 'approve', item: req })
-                          }
-                        >
-                          <Check size={15} /> Aprovar
-                        </Button>
-                      </ActionTooltip>
+                          <Button
+                            variant="primary"
+                            loading={isBusy}
+                            onClick={() =>
+                              setDecision({ scope: 'dashboard', kind: 'approve', item: req })
+                            }
+                            className="whitespace-nowrap"
+                          >
+                            <Check size={15} /> Aprovar
+                          </Button>
+                        </ActionTooltip>
+                      )}
                     </div>
                   </div>
 
                   <p className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-sm text-zinc-300">
                     {req.descricao}
                   </p>
+
+                  {req.status === 'Recusado' && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-400" />
+                      <div>
+                        <p className="font-semibold text-red-100">Motivo da recusa registrado</p>
+                        <p className="mt-0.5 text-red-200/85">
+                          {req.observacao_master?.trim() || 'Sem motivo registrado.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {req.link_referencia && (
                     <a
@@ -294,7 +413,7 @@ export default function DataRequestsTab() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 whitespace-nowrap">
                       <ActionTooltip label="Recusar solicitação">
                         <Button
                           variant="ghost"
@@ -341,14 +460,65 @@ export default function DataRequestsTab() {
         )}
       </section>
 
+      {/* Modal de recusa de solicitação de painel com motivo */}
+      {rejectingDash && (
+        <Modal
+          title="Recusar Solicitação de Painel"
+          onClose={() => {
+            if (!busyId) {
+              setRejectingDash(null)
+              setRejectReason('')
+            }
+          }}
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-300">
+              Tem certeza que deseja recusar o pedido{' '}
+              <strong className="text-zinc-100">{rejectingDash.titulo_painel}</strong> da empresa{' '}
+              <strong className="text-zinc-100">{rejectingDash.nome_empresa}</strong>?
+            </p>
+            <div>
+              <label className="mb-1.5 block text-sm text-zinc-300">
+                Mensagem / Motivo da recusa
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Explique o motivo da recusa para o administrador da empresa..."
+                className={inputCls}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => {
+                  setRejectingDash(null)
+                  setRejectReason('')
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={Boolean(busyId)}
+                onClick={confirmRejectDash}
+              >
+                Confirmar Recusa
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {decision && (
         <ConfirmActionModal
           open={Boolean(decision)}
           title={
             decision.scope === 'dashboard'
-              ? decision.kind === 'approve'
-                ? 'Aprovar solicitação de painel?'
-                : 'Recusar solicitação de painel?'
+              ? 'Aprovar solicitação de painel?'
               : decision.kind === 'approve'
                 ? 'Aprovar solicitação de alteração?'
                 : 'Recusar solicitação de alteração?'
@@ -356,8 +526,7 @@ export default function DataRequestsTab() {
           description={
             decision.scope === 'dashboard' ? (
               <>
-                Tem certeza que deseja{' '}
-                {decision.kind === 'approve' ? 'aprovar' : 'recusar'} o pedido do painel{' '}
+                Tem certeza que deseja aprovar o pedido do painel{' '}
                 <strong className="text-zinc-200">{decision.item.titulo_painel}</strong> da empresa{' '}
                 <strong className="text-zinc-100">{decision.item.nome_empresa}</strong>?
               </>

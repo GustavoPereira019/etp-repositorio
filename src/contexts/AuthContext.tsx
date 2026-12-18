@@ -17,6 +17,7 @@ export interface Profile {
   papel?: Papel | null
   is_active: boolean
   status_acesso?: StatusAcesso | null
+  motivo_recusa?: string | null
   primeiro_acesso?: boolean | null
   created_at: string
   criado_em?: string | null
@@ -43,6 +44,13 @@ async function fetchProfile(userId: string): Promise<{ profile: Profile | null; 
 
 export const DISABLED_MESSAGE =
   'Sua conta está desativada ou bloqueada. Entre em contato com o suporte para reativar o acesso.'
+
+export function refusedMessage(motivo?: string | null): string {
+  const clean = motivo?.trim()
+  return clean
+    ? `Seu cadastro foi recusado. Motivo: ${clean}`
+    : 'Seu cadastro foi recusado pelo administrador. Entre em contato com o suporte para mais informações.'
+}
 
 export function getProfileName(p: Profile | null | undefined): string {
   if (!p) return 'Usuário'
@@ -119,7 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     const { profile: p } = await fetchProfile(s.user.id)
-    if (!p || !p.is_active || p.status_acesso === 'Bloqueado') {
+    if (
+      !p ||
+      !p.is_active ||
+      p.status_acesso === 'Bloqueado' ||
+      p.status_acesso === 'Recusado'
+    ) {
       await supabase.auth.signOut()
       setSession(null)
       setProfile(null)
@@ -169,6 +182,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!p) {
       await supabase.auth.signOut()
       return { ok: false, error: 'Perfil não encontrado. Entre em contato com o suporte.' }
+    }
+    if (p.status_acesso === 'Recusado') {
+      await supabase.auth.signOut()
+      return { ok: false, error: refusedMessage(p.motivo_recusa) }
     }
     if (p.is_active === false || p.status_acesso === 'Bloqueado') {
       await supabase.auth.signOut()

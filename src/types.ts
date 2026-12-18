@@ -1,5 +1,5 @@
 export type Papel = 'Comum' | 'Admin' | 'Master'
-export type StatusAcesso = 'Pendente' | 'Aprovado' | 'Bloqueado'
+export type StatusAcesso = 'Pendente' | 'Aprovado' | 'Recusado' | 'Bloqueado'
 export type NivelAcesso = 'todos' | 'especificos' | 'admin_only'
 
 export interface DashboardRow {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Ban, Check, Clock, Copy, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Ban, Check, Clock, Copy, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
@@ -27,12 +27,41 @@ function formatDate(iso: string | null | undefined) {
   }
 }
 
-function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
+function AccessBadge({
+  status,
+  motivoRecusa,
+}: {
+  status: StatusAcesso | null | undefined
+  motivoRecusa?: string | null
+}) {
   if (status === 'Aprovado') {
     return (
       <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Aprovado
       </span>
+    )
+  }
+  if (status === 'Recusado') {
+    const badge = (
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-xs text-orange-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-orange-400" /> Recusado
+      </span>
+    )
+    return (
+      <div className="space-y-1">
+        {motivoRecusa?.trim() ? (
+          <ActionTooltip label={`Motivo da recusa: ${motivoRecusa.trim()}`}>
+            {badge}
+          </ActionTooltip>
+        ) : (
+          badge
+        )}
+        {motivoRecusa?.trim() && (
+          <p className="max-w-[150px] truncate text-[11px] text-orange-300/80" title={motivoRecusa.trim()}>
+            {motivoRecusa.trim()}
+          </p>
+        )}
+      </div>
     )
   }
   if (status === 'Bloqueado') {
@@ -162,6 +191,7 @@ function EditUserModal({
           >
             <option value="Aprovado">Aprovado</option>
             <option value="Pendente">Pendente</option>
+            <option value="Recusado">Recusado</option>
             <option value="Bloqueado">Bloqueado</option>
           </select>
         </Field>
@@ -187,6 +217,8 @@ export default function AccessRequestsTab() {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [creatingClient, setCreatingClient] = useState(false)
   const [editingUser, setEditingUser] = useState<Profile | null>(null)
+  const [rejectingUser, setRejectingUser] = useState<Profile | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
   const [confirm, setConfirm] = useState<PendingConfirm>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
@@ -222,6 +254,7 @@ export default function AccessRequestsTab() {
     return {
       Pendente: list.filter((r) => (r.status_acesso ?? 'Pendente') === 'Pendente').length,
       Aprovado: list.filter((r) => r.status_acesso === 'Aprovado').length,
+      Recusado: list.filter((r) => r.status_acesso === 'Recusado').length,
       Bloqueado: list.filter((r) => r.status_acesso === 'Bloqueado').length,
     }
   }, [rows])
@@ -229,7 +262,7 @@ export default function AccessRequestsTab() {
   const visibleRows = useMemo(() => {
     if (!rows) return []
     const orderWeight = (s: StatusAcesso | null | undefined) =>
-      s === 'Pendente' || !s ? 0 : s === 'Aprovado' ? 1 : 2
+      s === 'Pendente' || !s ? 0 : s === 'Aprovado' ? 1 : s === 'Recusado' ? 2 : 3
     const filtered =
       filter === 'Todos'
         ? rows
@@ -258,13 +291,25 @@ export default function AccessRequestsTab() {
 
     if (confirm.kind === 'status') {
       const { nextStatus } = confirm
-      const { error: err } = await supabase
-        .from('profiles')
-        .update({
-          status_acesso: nextStatus,
-          is_active: nextStatus === 'Aprovado',
+      let err: unknown = null
+
+      if (nextStatus === 'Aprovado') {
+        const res = await supabase.rpc('master_decidir_cadastro_usuario', {
+          p_user_id: user.id,
+          p_status_acesso: 'Aprovado',
+          p_motivo_recusa: null,
         })
-        .eq('id', user.id)
+        err = res.error
+      } else {
+        const res = await supabase
+          .from('profiles')
+          .update({
+            status_acesso: nextStatus,
+            is_active: false,
+          })
+          .eq('id', user.id)
+        err = res.error
+      }
 
       setBusyId(null)
       setConfirm(null)
@@ -293,6 +338,30 @@ export default function AccessRequestsTab() {
       return
     }
     setFeedback(`Papel de ${user.nome || user.full_name || user.email} atualizado para ${nextPapel}.`)
+    load()
+  }
+
+  async function confirmRejectUser() {
+    if (!rejectingUser) return
+    setBusyId(rejectingUser.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase.rpc('master_decidir_cadastro_usuario', {
+      p_user_id: rejectingUser.id,
+      p_status_acesso: 'Recusado',
+      p_motivo_recusa: rejectReason.trim() || null,
+    })
+
+    setBusyId(null)
+    if (err) {
+      setError(translateError(err))
+      return
+    }
+    const label = rejectingUser.nome || rejectingUser.full_name || rejectingUser.email
+    setRejectingUser(null)
+    setRejectReason('')
+    setFeedback(`Cadastro de ${label} recusado com sucesso.`)
     load()
   }
 
@@ -357,8 +426,8 @@ export default function AccessRequestsTab() {
         </div>
       </div>
 
-      {/* Cards de destaque: Pendentes, Aprovados, Bloqueados */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Cards de destaque: Pendentes, Aprovados, Recusados, Bloqueados */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <button
           type="button"
           onClick={() => setFilter((f) => (f === 'Pendente' ? 'Todos' : 'Pendente'))}
@@ -391,6 +460,21 @@ export default function AccessRequestsTab() {
 
         <button
           type="button"
+          onClick={() => setFilter((f) => (f === 'Recusado' ? 'Todos' : 'Recusado'))}
+          className={`rounded-2xl border p-5 text-left transition ${
+            filter === 'Recusado'
+              ? 'border-orange-400/50 bg-orange-500/10'
+              : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
+          }`}
+        >
+          <p className="flex items-center gap-2 text-sm text-orange-300">
+            <XCircle size={16} /> Recusados
+          </p>
+          <p className="mt-2 text-3xl font-semibold">{counts.Recusado}</p>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setFilter((f) => (f === 'Bloqueado' ? 'Todos' : 'Bloqueado'))}
           className={`rounded-2xl border p-5 text-left transition ${
             filter === 'Bloqueado'
@@ -407,7 +491,7 @@ export default function AccessRequestsTab() {
 
       {/* Filtros rápidos */}
       <div className="flex flex-wrap gap-2">
-        {(['Todos', 'Pendente', 'Aprovado', 'Bloqueado'] as FilterStatus[]).map((st) => (
+        {(['Todos', 'Pendente', 'Aprovado', 'Recusado', 'Bloqueado'] as FilterStatus[]).map((st) => (
           <button
             key={st}
             type="button"
@@ -518,7 +602,7 @@ export default function AccessRequestsTab() {
                       </ActionTooltip>
                     </td>
                     <td className="px-3 py-3">
-                      <AccessBadge status={currentStatus} />
+                      <AccessBadge status={currentStatus} motivoRecusa={u.motivo_recusa} />
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs text-zinc-500">
                       {formatDate(u.criado_em || u.created_at)}
@@ -536,7 +620,13 @@ export default function AccessRequestsTab() {
                           </Button>
                         </ActionTooltip>
                         {currentStatus !== 'Aprovado' && (
-                          <ActionTooltip label="Aprovar acesso">
+                          <ActionTooltip
+                            label={
+                              currentStatus === 'Recusado'
+                                ? 'Reaprovar cadastro recusado'
+                                : 'Aprovar acesso'
+                            }
+                          >
                             <Button
                               variant="primary"
                               loading={isBusy}
@@ -549,7 +639,22 @@ export default function AccessRequestsTab() {
                             </Button>
                           </ActionTooltip>
                         )}
-                        {currentStatus !== 'Bloqueado' && (
+                        {currentStatus === 'Pendente' && (
+                          <ActionTooltip label="Recusar solicitação de cadastro">
+                            <Button
+                              variant="ghost"
+                              disabled={isSelf || isBusy}
+                              onClick={() => {
+                                setRejectReason(u.motivo_recusa ?? '')
+                                setRejectingUser(u)
+                              }}
+                              className="whitespace-nowrap px-2.5 py-1.5 text-xs text-orange-400 hover:text-orange-300"
+                            >
+                              <XCircle size={13} /> Recusar
+                            </Button>
+                          </ActionTooltip>
+                        )}
+                        {currentStatus === 'Aprovado' && (
                           <ActionTooltip
                             label={
                               isSelf
@@ -609,6 +714,60 @@ export default function AccessRequestsTab() {
             load()
           }}
         />
+      )}
+
+      {rejectingUser && (
+        <Modal
+          title="Recusar Solicitação de Cadastro"
+          onClose={() => {
+            if (!busyId) {
+              setRejectingUser(null)
+              setRejectReason('')
+            }
+          }}
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-300">
+              Tem certeza que deseja recusar o cadastro de{' '}
+              <strong className="text-zinc-100">
+                {rejectingUser.nome || rejectingUser.full_name || rejectingUser.email}
+              </strong>{' '}
+              ({rejectingUser.email})?
+            </p>
+            <div>
+              <label className="mb-1.5 block text-sm text-zinc-300">
+                Motivo da recusa (opcional/recomendado)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Informe o motivo da recusa que será exibido ao usuário..."
+                className={inputCls}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => {
+                  setRejectingUser(null)
+                  setRejectReason('')
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={Boolean(busyId)}
+                onClick={confirmRejectUser}
+              >
+                Confirmar Recusa
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {confirmProps && (
