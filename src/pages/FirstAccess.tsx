@@ -2,13 +2,14 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertTriangle, Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldCheck } from 'lucide-react'
 import { getProfileName, homeFor, needsFirstAccess, useAuth } from '../contexts/AuthContext'
+import { supabase } from '../lib/supabase'
 import { useSecurity } from '../hooks/useSecurity'
 import { FullScreenLoader } from '../components/ProtectedRoute'
 import { ErrorBox } from '../components/ui'
 
 export default function FirstAccess() {
   const { session, profile, loading, signOut, refreshProfile } = useAuth()
-  const { updatePassword, completeFirstAccessPin, validatePin } = useSecurity()
+  const { updatePassword } = useSecurity()
   const navigate = useNavigate()
 
   const inviteLinkError = useMemo(() => {
@@ -103,27 +104,38 @@ export default function FirstAccess() {
     if (!profile) return
     setError(null)
 
-    const pinErr = validatePin(pin)
-    if (pinErr) {
-      setError(pinErr)
+    const pinLimpo = pin.replace(/\D/g, '')
+    const confirmPinLimpo = confirmPin.replace(/\D/g, '')
+
+    if (pinLimpo.length !== 6) {
+      setError('PIN inválido. O código deve conter 6 números.')
       return
     }
-    if (pin !== confirmPin) {
+    if (pinLimpo !== confirmPinLimpo) {
       setError('Os códigos PIN informados não coincidem.')
       return
     }
 
     setSubmitting(true)
-    const res = await completeFirstAccessPin(profile.id, pin)
-    if (!res.ok) {
-      setSubmitting(false)
-      setError(res.error)
-      return
-    }
+    try {
+      const { error: rpcError } = await supabase.rpc('concluir_primeiro_acesso_pin', {
+        p_pin: pinLimpo,
+      })
 
-    await refreshProfile()
-    setSubmitting(false)
-    navigate('/painel', { replace: true })
+      if (rpcError) {
+        console.error('Erro ao salvar PIN:', rpcError)
+        setError('Não foi possível salvar o PIN agora. Tente novamente em instantes.')
+        return
+      }
+
+      await refreshProfile()
+      navigate('/painel', { replace: true })
+    } catch (err) {
+      console.error('Erro ao salvar PIN:', err)
+      setError('Não foi possível salvar o PIN agora. Tente novamente em instantes.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
