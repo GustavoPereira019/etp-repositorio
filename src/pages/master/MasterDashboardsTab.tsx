@@ -53,6 +53,7 @@ function MasterDashboardModal({
 }) {
   const [titulo, setTitulo] = useState(item ? getDashboardTitle(item) : '')
   const [descricao, setDescricao] = useState(item ? getDashboardDescription(item) ?? '' : '')
+  const [nomeEmpresa, setNomeEmpresa] = useState(item?.nome_empresa ?? '')
   const [embedUrl, setEmbedUrl] = useState(item?.embed_url ?? '')
   const [ativo, setAtivo] = useState(item ? isDashboardActive(item) : true)
   const [saving, setSaving] = useState(false)
@@ -71,6 +72,7 @@ function MasterDashboardModal({
       title: titulo.trim(),
       descricao: descricao.trim() || null,
       description: descricao.trim() || null,
+      nome_empresa: nomeEmpresa.trim() || null,
       embed_url: embedUrl.trim(),
       ativo,
       is_active: ativo,
@@ -104,6 +106,14 @@ function MasterDashboardModal({
             className={inputCls}
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
+          />
+        </Field>
+        <Field label="Empresa (opcional)" hint="Vincula o painel à visualização do Admin desta empresa.">
+          <input
+            className={inputCls}
+            value={nomeEmpresa}
+            onChange={(e) => setNomeEmpresa(e.target.value)}
+            placeholder="Ex: Elite Tech Pro"
           />
         </Field>
         <Field label="URL Pública / Embed do Power BI ou Fabric">
@@ -403,6 +413,7 @@ export default function MasterDashboardsTab() {
               <thead className="border-b border-zinc-800 bg-zinc-900/60 text-xs uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">Título</th>
+                  <th className="px-4 py-3">Empresa</th>
                   <th className="px-4 py-3">Descrição</th>
                   <th className="px-4 py-3">URL</th>
                   <th className="px-4 py-3">Status</th>
@@ -413,6 +424,7 @@ export default function MasterDashboardsTab() {
                 {dashboards.map((d) => (
                   <tr key={d.id} className="hover:bg-zinc-900/40">
                     <td className="px-4 py-3 font-medium">{getDashboardTitle(d)}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{d.nome_empresa || '—'}</td>
                     <td className="max-w-[240px] truncate px-4 py-3 text-zinc-400">
                       {getDashboardDescription(d) || '—'}
                     </td>

@@ -27,7 +27,7 @@ export default function App() {
         <Route element={<RoleGuard papel="Master" requireApproved />}>
           <Route path="/master/*" element={<Master />} />
         </Route>
-        <Route element={<RoleGuard role="admin" />}>
+        <Route element={<RoleGuard papel={['Admin', 'Master']} requireApproved />}>
           <Route path="/admin/*" element={<Admin />} />
         </Route>
         <Route element={<RoleGuard role={['client', 'admin']} />}>

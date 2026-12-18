@@ -8,6 +8,7 @@ export interface DashboardRow {
   description: string | null
   descricao?: string | null
   embed_url: string
+  nome_empresa?: string | null
   is_active: boolean
   ativo?: boolean | null
   created_at: string
@@ -40,6 +41,18 @@ export interface HistoricoAcessoRow {
   user_id: string
   data_acesso: string
   ip_ou_agente: string | null
+}
+
+export interface SolicitacaoPainelRow {
+  id: string
+  admin_id: string
+  nome_empresa: string
+  titulo_painel: string
+  descricao: string
+  link_referencia: string | null
+  status: 'Pendente' | 'Aprovado' | 'Recusado'
+  observacao_master: string | null
+  created_at: string
 }
 
 export function getDashboardTitle(d: DashboardRow): string {
