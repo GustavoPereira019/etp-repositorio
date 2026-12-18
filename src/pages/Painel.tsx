@@ -74,7 +74,7 @@ export default function Painel() {
       .from('dashboards')
       .select('*')
       .in('id', activeIds)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
 
     if (dashErr) {
       setError(translateError(dashErr))
@@ -82,7 +82,14 @@ export default function Painel() {
       return
     }
 
-    const activeDashboards = (dashData as DashboardRow[]).filter(isDashboardActive)
+    const isComum =
+      profile.papel === 'Comum' || (!profile.papel && profile.role === 'client')
+
+    const activeDashboards = (dashData as DashboardRow[]).filter((d) => {
+      if (!isDashboardActive(d)) return false
+      if (isComum && d.nivel_acesso === 'admin_only') return false
+      return true
+    })
     setDashboards(activeDashboards)
     setSelectedId((prev) =>
       prev && activeDashboards.some((d) => d.id === prev)

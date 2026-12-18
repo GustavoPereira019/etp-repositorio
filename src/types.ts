@@ -1,5 +1,6 @@
 export type Papel = 'Comum' | 'Admin' | 'Master'
 export type StatusAcesso = 'Pendente' | 'Aprovado' | 'Bloqueado'
+export type NivelAcesso = 'todos' | 'especificos' | 'admin_only'
 
 export interface DashboardRow {
   id: string
@@ -9,6 +10,7 @@ export interface DashboardRow {
   descricao?: string | null
   embed_url: string
   nome_empresa?: string | null
+  nivel_acesso?: NivelAcesso | null
   is_active: boolean
   ativo?: boolean | null
   created_at: string

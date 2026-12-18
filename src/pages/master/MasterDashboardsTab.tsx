@@ -9,6 +9,7 @@ import {
   isDashboardActive,
   isUserDashboardActive,
   type DashboardRow,
+  type NivelAcesso,
   type UserDashboardRow,
 } from '../../types'
 import {
@@ -42,6 +43,29 @@ function validUrl(u: string) {
   }
 }
 
+function AccessLevelBadge({ level }: { level: NivelAcesso | null | undefined }) {
+  const current: NivelAcesso = level ?? 'todos'
+  if (current === 'admin_only') {
+    return (
+      <span className="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+        Admin e Master
+      </span>
+    )
+  }
+  if (current === 'especificos') {
+    return (
+      <span className="inline-flex rounded-full border border-purple-500/30 bg-purple-500/10 px-2.5 py-0.5 text-[11px] font-medium text-purple-300">
+        Específicos
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex rounded-full border border-brand/30 bg-brand/10 px-2.5 py-0.5 text-[11px] font-medium text-brand">
+      Todos da empresa
+    </span>
+  )
+}
+
 function MasterDashboardModal({
   item,
   onClose,
@@ -54,6 +78,7 @@ function MasterDashboardModal({
   const [titulo, setTitulo] = useState(item ? getDashboardTitle(item) : '')
   const [descricao, setDescricao] = useState(item ? getDashboardDescription(item) ?? '' : '')
   const [nomeEmpresa, setNomeEmpresa] = useState(item?.nome_empresa ?? '')
+  const [nivelAcesso, setNivelAcesso] = useState<NivelAcesso>(item?.nivel_acesso ?? 'todos')
   const [embedUrl, setEmbedUrl] = useState(item?.embed_url ?? '')
   const [ativo, setAtivo] = useState(item ? isDashboardActive(item) : true)
   const [saving, setSaving] = useState(false)
@@ -73,6 +98,7 @@ function MasterDashboardModal({
       descricao: descricao.trim() || null,
       description: descricao.trim() || null,
       nome_empresa: nomeEmpresa.trim() || null,
+      nivel_acesso: nivelAcesso,
       embed_url: embedUrl.trim(),
       ativo,
       is_active: ativo,
@@ -115,6 +141,20 @@ function MasterDashboardModal({
             onChange={(e) => setNomeEmpresa(e.target.value)}
             placeholder="Ex: Elite Tech Pro"
           />
+        </Field>
+        <Field
+          label="Nível de Acesso"
+          hint="Define o vínculo automático do painel. Vínculos manuais continuam disponíveis."
+        >
+          <select
+            className={inputCls}
+            value={nivelAcesso}
+            onChange={(e) => setNivelAcesso(e.target.value as NivelAcesso)}
+          >
+            <option value="todos">Todos da empresa (Padrão)</option>
+            <option value="especificos">Pessoas específicas</option>
+            <option value="admin_only">Somente Admin e Master</option>
+          </select>
         </Field>
         <Field label="URL Pública / Embed do Power BI ou Fabric">
           <input
@@ -414,7 +454,7 @@ export default function MasterDashboardsTab() {
                 <tr>
                   <th className="px-4 py-3">Título</th>
                   <th className="px-4 py-3">Empresa</th>
-                  <th className="px-4 py-3">Descrição</th>
+                  <th className="px-4 py-3">Nível de Acesso</th>
                   <th className="px-4 py-3">URL</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Ações</th>
@@ -423,10 +463,17 @@ export default function MasterDashboardsTab() {
               <tbody className="divide-y divide-zinc-800">
                 {dashboards.map((d) => (
                   <tr key={d.id} className="hover:bg-zinc-900/40">
-                    <td className="px-4 py-3 font-medium">{getDashboardTitle(d)}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{getDashboardTitle(d)}</p>
+                      {getDashboardDescription(d) && (
+                        <p className="max-w-[240px] truncate text-xs text-zinc-500">
+                          {getDashboardDescription(d)}
+                        </p>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-400">{d.nome_empresa || '—'}</td>
-                    <td className="max-w-[240px] truncate px-4 py-3 text-zinc-400">
-                      {getDashboardDescription(d) || '—'}
+                    <td className="px-4 py-3">
+                      <AccessLevelBadge level={d.nivel_acesso} />
                     </td>
                     <td
                       className="px-4 py-3 font-mono text-xs text-zinc-500"

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Ban, Check, Clock, Copy, Plus, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Ban, Check, Clock, Copy, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
 import type { Papel, StatusAcesso } from '../../types'
-import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
+import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, inputCls } from '../../components/ui'
 import NewClientModal from '../../components/NewClientModal'
 import ConfirmActionModal from '../../components/ConfirmActionModal'
 import ActionTooltip from '../../components/ActionTooltip'
@@ -49,6 +49,136 @@ function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   )
 }
 
+function EditUserModal({
+  user,
+  isSelf,
+  companies,
+  onClose,
+  onSaved,
+}: {
+  user: Profile
+  isSelf: boolean
+  companies: string[]
+  onClose: () => void
+  onSaved: (companyChanged: boolean, userLabel: string) => void
+}) {
+  const initialCompany = user.nome_empresa?.trim() ?? ''
+  const [nome, setNome] = useState(user.nome || user.full_name || '')
+  const [nomeEmpresa, setNomeEmpresa] = useState(initialCompany)
+  const [papel, setPapel] = useState<Papel>(user.papel ?? (user.role === 'admin' ? 'Admin' : 'Comum'))
+  const [statusAcesso, setStatusAcesso] = useState<StatusAcesso>(user.status_acesso ?? 'Pendente')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    const cleanNome = nome.trim()
+    const cleanEmpresa = nomeEmpresa.trim()
+    if (!cleanNome) {
+      setError('Informe o nome completo do usuário.')
+      return
+    }
+
+    setSaving(true)
+    const { error: rpcError } = await supabase.rpc('master_editar_perfil_usuario', {
+      p_user_id: user.id,
+      p_nome: cleanNome,
+      p_nome_empresa: cleanEmpresa || null,
+      p_papel: isSelf ? 'Master' : papel,
+      p_status_acesso: isSelf ? 'Aprovado' : statusAcesso,
+    })
+    setSaving(false)
+
+    if (rpcError) {
+      console.error('[EditUserModal] Erro ao chamar master_editar_perfil_usuario:', rpcError)
+      setError(translateError(rpcError))
+      return
+    }
+
+    onSaved(cleanEmpresa !== initialCompany, cleanNome || user.email)
+    onClose()
+  }
+
+  return (
+    <Modal title="Editar Usuário" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <ErrorBox message={error} />
+        <p className="text-xs text-zinc-500">{user.email}</p>
+
+        <Field label="Nome Completo">
+          <input
+            required
+            className={inputCls}
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            placeholder="Nome completo"
+          />
+        </Field>
+
+        <Field
+          label="Empresa"
+          hint="Selecione uma empresa existente ou digite o nome exato."
+        >
+          <input
+            list="master-companies-list"
+            className={inputCls}
+            value={nomeEmpresa}
+            onChange={(e) => setNomeEmpresa(e.target.value)}
+            placeholder="Nome da empresa"
+          />
+          <datalist id="master-companies-list">
+            {companies.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </Field>
+
+        <Field
+          label="Papel"
+          hint={isSelf ? 'Você não pode alterar o seu próprio papel Master.' : undefined}
+        >
+          <select
+            disabled={isSelf}
+            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-50`}
+            value={papel}
+            onChange={(e) => setPapel(e.target.value as Papel)}
+          >
+            <option value="Comum">Comum</option>
+            <option value="Admin">Admin</option>
+            <option value="Master">Master</option>
+          </select>
+        </Field>
+
+        <Field
+          label="Status de Acesso"
+          hint={isSelf ? 'Você não pode bloquear sua própria conta Master.' : undefined}
+        >
+          <select
+            disabled={isSelf}
+            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-50`}
+            value={statusAcesso}
+            onChange={(e) => setStatusAcesso(e.target.value as StatusAcesso)}
+          >
+            <option value="Aprovado">Aprovado</option>
+            <option value="Pendente">Pendente</option>
+            <option value="Bloqueado">Bloqueado</option>
+          </select>
+        </Field>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={saving}>
+            Salvar Alterações
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 export default function AccessRequestsTab() {
   const { profile: me } = useAuth()
   const [rows, setRows] = useState<Profile[] | null>(null)
@@ -56,6 +186,7 @@ export default function AccessRequestsTab() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [creatingClient, setCreatingClient] = useState(false)
+  const [editingUser, setEditingUser] = useState<Profile | null>(null)
   const [confirm, setConfirm] = useState<PendingConfirm>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
@@ -76,6 +207,15 @@ export default function AccessRequestsTab() {
   useEffect(() => {
     load()
   }, [load])
+
+  const companies = useMemo(() => {
+    const set = new Set<string>()
+    for (const r of rows ?? []) {
+      const c = r.nome_empresa?.trim()
+      if (c) set.add(c)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }, [rows])
 
   const counts = useMemo(() => {
     const list = rows ?? []
@@ -381,6 +521,16 @@ export default function AccessRequestsTab() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        <ActionTooltip label="Editar perfil do usuário">
+                          <Button
+                            variant="ghost"
+                            disabled={isBusy}
+                            onClick={() => setEditingUser(u)}
+                            className="px-2.5 py-1.5 text-xs"
+                          >
+                            <Pencil size={14} /> Editar Perfil
+                          </Button>
+                        </ActionTooltip>
                         {currentStatus !== 'Aprovado' && (
                           <ActionTooltip label="Aprovar acesso">
                             <Button
@@ -434,6 +584,23 @@ export default function AccessRequestsTab() {
           onSaved={() => {
             setFeedback(
               'Acesso criado com a senha padrão inicial 12345678. O cliente definirá nova senha e PIN no primeiro acesso.',
+            )
+            load()
+          }}
+        />
+      )}
+
+      {editingUser && (
+        <EditUserModal
+          user={editingUser}
+          isSelf={editingUser.id === me?.id}
+          companies={companies}
+          onClose={() => setEditingUser(null)}
+          onSaved={(companyChanged, userLabel) => {
+            setFeedback(
+              companyChanged
+                ? `Perfil de ${userLabel} atualizado. Os painéis automáticos da nova empresa já foram vinculados.`
+                : `Perfil de ${userLabel} atualizado com sucesso.`,
             )
             load()
           }}
