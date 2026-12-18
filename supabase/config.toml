@@ -1,0 +1,8 @@
+project_id = "qecgpynvgcuotenqupht"
+
+# A função valida o JWT e o papel Master internamente; o gateway não deve bloquear o preflight OPTIONS.
+[functions.admin-create-user]
+verify_jwt = false
+
+[functions.reset-password-by-pin]
+verify_jwt = false
