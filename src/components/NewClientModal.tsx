@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { createClient } from '@supabase/supabase-js'
 import { CheckCircle2, ShieldAlert, UserPlus } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import { createTempSupabaseClient, supabase } from '../lib/supabase'
 import { translateError } from '../lib/errorTranslator'
 import { useAuth } from '../contexts/AuthContext'
 import { Button, ErrorBox, Field, Modal, inputCls } from './ui'
@@ -9,15 +8,6 @@ import { Button, ErrorBox, Field, Modal, inputCls } from './ui'
 export const DEFAULT_INITIAL_PASSWORD = '12345678'
 
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
-
-/** Cliente temporário: não persiste sessão, para não deslogar o Master ao criar o usuário. */
-function createTempClient() {
-  return createClient(
-    import.meta.env.VITE_SUPABASE_URL as string,
-    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
-  )
-}
 
 export default function NewClientModal({
   onClose,
@@ -52,7 +42,7 @@ export default function NewClientModal({
 
     setSaving(true)
     try {
-      const tempSupabase = createTempClient()
+      const tempSupabase = createTempSupabaseClient()
       const { data, error: signUpError } = await tempSupabase.auth.signUp({
         email: cleanEmail,
         password: DEFAULT_INITIAL_PASSWORD,

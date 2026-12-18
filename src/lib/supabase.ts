@@ -13,3 +13,17 @@ export const supabase = createClient(url || 'http://localhost', anonKey || 'miss
     autoRefreshToken: true,
   },
 })
+
+/**
+ * Cliente temporário compartilhado entre Master e Admin para criar usuários
+ * via Auth sem substituir nem encerrar a sessão atual.
+ */
+export function createTempSupabaseClient() {
+  return createClient(url || 'http://localhost', anonKey || 'missing-anon-key', {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  })
+}

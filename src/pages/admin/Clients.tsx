@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { createClient } from '@supabase/supabase-js'
 import {
   AlertTriangle,
   Ban,
@@ -12,7 +11,7 @@ import {
   Unlock,
   UserPlus,
 } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
+import { createTempSupabaseClient, supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
 import type { SolicitacaoExclusaoUsuarioRow, StatusAcesso } from '../../types'
@@ -22,15 +21,6 @@ import ConfirmActionModal from '../../components/ConfirmActionModal'
 
 const DEFAULT_INITIAL_PASSWORD = '12345678'
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
-
-/** Cliente temporário idêntico ao do Master: não persiste sessão para não deslogar o Admin. */
-function createTempClient() {
-  return createClient(
-    import.meta.env.VITE_SUPABASE_URL as string,
-    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
-  )
-}
 
 function formatDate(iso: string) {
   try {
@@ -119,8 +109,8 @@ function AdminCreateUserModal({
 
     setSaving(true)
     try {
-      // Passo 1: cria o usuário no Supabase Auth usando cliente temporário (sem deslogar o Admin)
-      const tempSupabase = createTempClient()
+      // Passo 1: cria o usuário no Supabase Auth usando exatamente a mesma fábrica do Master
+      const tempSupabase = createTempSupabaseClient()
       const { data, error: signUpError } = await tempSupabase.auth.signUp({
         email: emailLimpo,
         password: DEFAULT_INITIAL_PASSWORD,
@@ -132,27 +122,27 @@ function AdminCreateUserModal({
         },
       })
 
-      // Passo 2: valida erros de cadastro e e-mail já existente
+      // Passo 2: trata signUpError sem falso positivo
       if (signUpError) {
-        console.error('[AdminCreateUserModal] Erro no signUp:', signUpError)
-        const msg = signUpError.message.toLowerCase()
-        setError(
-          msg.includes('already') || msg.includes('registered')
-            ? ALREADY_REGISTERED
-            : translateError(signUpError),
-        )
+        console.error('Erro signUp Admin:', signUpError)
+        const msg = (signUpError.message ?? '').toLowerCase()
+        if (msg.includes('already registered') || msg.includes('already exists')) {
+          setError(ALREADY_REGISTERED)
+        } else {
+          setError(signUpError.message || 'Erro ao criar usuário no Supabase Auth.')
+        }
+        return
+      }
+
+      if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+        console.error('Erro signUp Admin (identities vazio):', data.user)
+        setError(ALREADY_REGISTERED)
         return
       }
 
       if (!data.user?.id) {
-        console.error('[AdminCreateUserModal] signUp sem usuário retornado:', data)
-        setError('Não foi possível criar o usuário. Tente novamente.')
-        return
-      }
-
-      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        console.error('[AdminCreateUserModal] E-mail já cadastrado (identities vazio):', data.user)
-        setError(ALREADY_REGISTERED)
+        console.error('Erro signUp Admin (sem user.id):', data)
+        setError('Não foi possível obter o ID do usuário criado.')
         return
       }
 
@@ -163,10 +153,10 @@ function AdminCreateUserModal({
         p_email: emailLimpo,
       })
 
-      // Passo 4: exibe rpcError.message para diagnóstico claro
+      // Passo 4: exibe rpcError.message diretamente no alerta
       if (rpcError) {
-        console.error('Erro RPC admin:', rpcError)
-        setError(rpcError.message || translateError(rpcError))
+        console.error('Erro RPC Admin:', rpcError)
+        setError(rpcError.message || 'Erro ao vincular usuário na empresa.')
         return
       }
 
@@ -174,8 +164,8 @@ function AdminCreateUserModal({
       onSaved(nomeLimpo, emailLimpo)
       onClose()
     } catch (err) {
-      console.error('[AdminCreateUserModal] Exceção ao cadastrar usuário:', err)
-      setError(translateError(err))
+      console.error('Erro inesperado Admin signUp:', err)
+      setError(err instanceof Error ? err.message : translateError(err))
     } finally {
       setSaving(false)
     }
