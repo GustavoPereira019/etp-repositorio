@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
 
     // Envia convite por e-mail (sem senha inicial)
     const { data: invited, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
-      redirectTo: 'https://etp-repositorio.vercel.app/primeiro-acesso',
+      redirectTo: 'https://etprepositorio.vercel.app/primeiro-acesso',
       data: { nome, nome_empresa: nomeEmpresa },
     });
 
