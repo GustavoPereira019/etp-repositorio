@@ -6,6 +6,7 @@ import {
   ExternalLink,
   RefreshCw,
   Rocket,
+  Trash2,
   XCircle,
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
@@ -14,6 +15,7 @@ import type { Profile } from '../../contexts/AuthContext'
 import type {
   NivelAcesso,
   SolicitacaoAlteracaoRow,
+  SolicitacaoExclusaoUsuarioRow,
   SolicitacaoPainelRow,
 } from '../../types'
 import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, inputCls } from '../../components/ui'
@@ -258,19 +260,23 @@ function ApproveAndPublishModal({
 export default function DataRequestsTab() {
   const [rows, setRows] = useState<SolicitacaoAlteracaoRow[] | null>(null)
   const [dashRequests, setDashRequests] = useState<SolicitacaoPainelRow[] | null>(null)
+  const [delRequests, setDelRequests] = useState<SolicitacaoExclusaoUsuarioRow[] | null>(null)
   const [dashFilter, setDashFilter] = useState<DashFilter>('Todos')
+  const [delFilter, setDelFilter] = useState<DashFilter>('Todos')
   const [profilesById, setProfilesById] = useState<Record<string, Profile>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
   const [dataDecision, setDataDecision] = useState<PendingDataDecision>(null)
   const [approvingDash, setApprovingDash] = useState<SolicitacaoPainelRow | null>(null)
   const [rejectingDash, setRejectingDash] = useState<SolicitacaoPainelRow | null>(null)
+  const [approvingDel, setApprovingDel] = useState<SolicitacaoExclusaoUsuarioRow | null>(null)
+  const [rejectingDel, setRejectingDel] = useState<SolicitacaoExclusaoUsuarioRow | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setError(null)
-    const [reqRes, dashReqRes, profRes] = await Promise.all([
+    const [reqRes, dashReqRes, delReqRes, profRes] = await Promise.all([
       supabase
         .from('solicitacoes_alteracao')
         .select('*')
@@ -280,10 +286,14 @@ export default function DataRequestsTab() {
         .from('solicitacoes_paineis')
         .select('*')
         .order('created_at', { ascending: false }),
+      supabase
+        .from('solicitacoes_exclusao_usuario')
+        .select('*')
+        .order('created_at', { ascending: false }),
       supabase.from('profiles').select('id, nome, full_name, email, nome_empresa'),
     ])
 
-    const err = reqRes.error || dashReqRes.error
+    const err = reqRes.error || dashReqRes.error || delReqRes.error
     if (err) {
       setError(translateError(err))
       return
@@ -295,6 +305,7 @@ export default function DataRequestsTab() {
     }
     setRows((reqRes.data ?? []) as SolicitacaoAlteracaoRow[])
     setDashRequests((dashReqRes.data ?? []) as SolicitacaoPainelRow[])
+    setDelRequests((delReqRes.data ?? []) as SolicitacaoExclusaoUsuarioRow[])
   }, [])
 
   useEffect(() => {
@@ -316,6 +327,22 @@ export default function DataRequestsTab() {
     if (dashFilter === 'Todos') return list
     return list.filter((r) => r.status === dashFilter)
   }, [dashRequests, dashFilter])
+
+  const delCounts = useMemo(() => {
+    const list = delRequests ?? []
+    return {
+      Todos: list.length,
+      Pendente: list.filter((r) => r.status === 'Pendente').length,
+      Aprovado: list.filter((r) => r.status === 'Aprovado').length,
+      Recusado: list.filter((r) => r.status === 'Recusado').length,
+    }
+  }, [delRequests])
+
+  const visibleDelRequests = useMemo(() => {
+    const list = delRequests ?? []
+    if (delFilter === 'Todos') return list
+    return list.filter((r) => r.status === delFilter)
+  }, [delRequests, delFilter])
 
   async function executeDataDecision() {
     if (!dataDecision) return
@@ -374,6 +401,56 @@ export default function DataRequestsTab() {
     setRejectingDash(null)
     setRejectReason('')
     setFeedback(`Solicitação de painel "${title}" recusada com mensagem registrada.`)
+    load()
+  }
+
+  async function confirmApproveDelete() {
+    if (!approvingDel) return
+    setBusyId(approvingDel.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase.rpc('master_decidir_solicitacao_exclusao', {
+      p_solicitacao_id: approvingDel.id,
+      p_status: 'Aprovado',
+      p_observacao_master: null,
+    })
+
+    setBusyId(null)
+    setApprovingDel(null)
+    if (err) {
+      console.error('[DataRequestsTab] Erro ao aprovar exclusão de usuário:', err)
+      setError(translateError(err))
+      return
+    }
+    setFeedback(
+      `Solicitação aprovada e usuário ${approvingDel.target_nome} (${approvingDel.target_email}) excluído definitivamente.`,
+    )
+    load()
+  }
+
+  async function confirmRejectDelete() {
+    if (!rejectingDel) return
+    setBusyId(rejectingDel.id)
+    setError(null)
+    setFeedback(null)
+
+    const { error: err } = await supabase.rpc('master_decidir_solicitacao_exclusao', {
+      p_solicitacao_id: rejectingDel.id,
+      p_status: 'Recusado',
+      p_observacao_master: rejectReason.trim() || null,
+    })
+
+    setBusyId(null)
+    if (err) {
+      console.error('[DataRequestsTab] Erro ao recusar exclusão de usuário:', err)
+      setError(translateError(err))
+      return
+    }
+    const targetName = rejectingDel.target_nome
+    setRejectingDel(null)
+    setRejectReason('')
+    setFeedback(`Solicitação de exclusão de ${targetName} recusada.`)
     load()
   }
 
@@ -563,7 +640,129 @@ export default function DataRequestsTab() {
         )}
       </section>
 
-      {/* Seção 2: Solicitações de Alteração de Dados */}
+      {/* Seção 2: Exclusões de Usuários solicitadas por Admins */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Exclusões de Usuários</h2>
+            <p className="text-xs text-zinc-400">
+              Solicitações de exclusão definitiva enviadas por administradores (
+              <code>solicitacoes_exclusao_usuario</code>).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {filterLabels.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDelFilter(key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  delFilter === key
+                    ? 'bg-zinc-800 text-white'
+                    : 'border border-zinc-800 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="rounded bg-zinc-950/70 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                  {delCounts[key]}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!delRequests && !error && <Spinner />}
+        {delRequests && visibleDelRequests.length === 0 && (
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
+            <EmptyState text="Nenhuma solicitação de exclusão de usuário encontrada para este filtro." />
+          </div>
+        )}
+
+        {delRequests && visibleDelRequests.length > 0 && (
+          <div className="space-y-3">
+            {visibleDelRequests.map((item) => {
+              const admin = profilesById[item.admin_id]
+              const isBusy = busyId === item.id
+              const isPending = item.status === 'Pendente'
+
+              return (
+                <div
+                  key={item.id}
+                  className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-brand/30 bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
+                          <Building2 size={12} /> {item.nome_empresa}
+                        </span>
+                        <h3 className="font-semibold text-zinc-100">{item.target_nome}</h3>
+                        <span className="text-xs text-zinc-400">({item.target_email})</span>
+                        <DashStatusBadge status={item.status} />
+                      </div>
+                      <p className="text-xs text-zinc-400">
+                        Solicitado por:{' '}
+                        <strong className="text-zinc-200">
+                          {admin?.nome || admin?.full_name || admin?.email || item.admin_id}
+                        </strong>{' '}
+                        · {formatDate(item.created_at)}
+                      </p>
+                    </div>
+
+                    {isPending && (
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <ActionTooltip label="Recusar solicitação de exclusão">
+                          <Button
+                            variant="ghost"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectReason(item.observacao_master ?? '')
+                              setRejectingDel(item)
+                            }}
+                            className="whitespace-nowrap text-zinc-300 hover:text-white"
+                          >
+                            <XCircle size={15} /> Recusar
+                          </Button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Aprovar e excluir usuário definitivamente do Auth e profiles">
+                          <Button
+                            variant="danger"
+                            loading={isBusy}
+                            onClick={() => setApprovingDel(item)}
+                            className="whitespace-nowrap"
+                          >
+                            <Trash2 size={14} /> Aprovar e Excluir
+                          </Button>
+                        </ActionTooltip>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-sm text-zinc-300">
+                    <span className="text-xs uppercase tracking-wider text-zinc-500">
+                      Motivo informado pelo Admin
+                    </span>
+                    <p className="mt-1">{item.motivo}</p>
+                  </div>
+
+                  {item.status === 'Recusado' && item.observacao_master?.trim() && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-400" />
+                      <div>
+                        <p className="font-semibold text-red-100">Motivo da recusa do Master</p>
+                        <p className="mt-0.5 text-red-200/85">{item.observacao_master}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Seção 3: Solicitações de Alteração de Dados */}
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Solicitações de Dados</h2>
@@ -730,6 +929,82 @@ export default function DataRequestsTab() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* Modal Recusar Solicitação de Exclusão de Usuário */}
+      {rejectingDel && (
+        <Modal
+          title="Recusar Solicitação de Exclusão"
+          onClose={() => {
+            if (!busyId) {
+              setRejectingDel(null)
+              setRejectReason('')
+            }
+          }}
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-300">
+              Tem certeza que deseja recusar a exclusão de{' '}
+              <strong className="text-zinc-100">{rejectingDel.target_nome}</strong> (
+              {rejectingDel.target_email}) da empresa{' '}
+              <strong className="text-zinc-100">{rejectingDel.nome_empresa}</strong>?
+            </p>
+            <div>
+              <label className="mb-1.5 block text-sm text-zinc-300">
+                Motivo da recusa (observação para o Admin)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Informe o motivo da recusa..."
+                className={inputCls}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => {
+                  setRejectingDel(null)
+                  setRejectReason('')
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={Boolean(busyId)}
+                onClick={confirmRejectDelete}
+              >
+                Confirmar Recusa
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Confirmação para Aprovar e Excluir Usuário */}
+      {approvingDel && (
+        <ConfirmActionModal
+          open={Boolean(approvingDel)}
+          title="Aprovar e excluir usuário definitivamente?"
+          description={
+            <>
+              Tem certeza que deseja aprovar o pedido da empresa{' '}
+              <strong className="text-zinc-200">{approvingDel.nome_empresa}</strong> e excluir{' '}
+              <strong className="text-zinc-100">{approvingDel.target_nome}</strong> (
+              {approvingDel.target_email})? O usuário será removido permanentemente do Supabase Auth
+              e de <code>profiles</code>.
+            </>
+          }
+          confirmLabel="Sim, aprovar e excluir"
+          variant="destructive"
+          loading={Boolean(busyId)}
+          onConfirm={confirmApproveDelete}
+          onCancel={() => setApprovingDel(null)}
+        />
       )}
 
       {/* Confirmação para Solicitações de Dados */}

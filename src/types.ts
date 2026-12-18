@@ -58,6 +58,19 @@ export interface SolicitacaoPainelRow {
   created_at: string
 }
 
+export interface SolicitacaoExclusaoUsuarioRow {
+  id: string
+  admin_id: string
+  target_user_id: string
+  target_nome: string
+  target_email: string
+  nome_empresa: string
+  motivo: string
+  status: 'Pendente' | 'Aprovado' | 'Recusado'
+  observacao_master: string | null
+  created_at: string
+}
+
 export function getDashboardTitle(d: DashboardRow): string {
   return d.titulo || d.title || 'Sem título'
 }

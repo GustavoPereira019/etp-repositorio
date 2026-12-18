@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Ban, Check, Clock, Copy, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
+import { Ban, Check, Clock, Copy, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, XCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
@@ -14,6 +14,7 @@ type FilterStatus = 'Todos' | StatusAcesso
 type PendingConfirm =
   | { kind: 'status'; user: Profile; nextStatus: StatusAcesso }
   | { kind: 'papel'; user: Profile; nextPapel: Papel }
+  | { kind: 'delete'; user: Profile }
   | null
 
 function formatDate(iso: string | null | undefined) {
@@ -322,6 +323,24 @@ export default function AccessRequestsTab() {
       return
     }
 
+    if (confirm.kind === 'delete') {
+      const { error: rpcErr } = await supabase.rpc('master_excluir_usuario', {
+        p_user_id: user.id,
+      })
+      setBusyId(null)
+      setConfirm(null)
+      if (rpcErr) {
+        console.error('[AccessRequestsTab] Erro ao chamar master_excluir_usuario:', rpcErr)
+        setError(translateError(rpcErr))
+        return
+      }
+      setFeedback(
+        `Usuário ${user.nome || user.full_name || user.email} excluído definitivamente e e-mail liberado.`,
+      )
+      load()
+      return
+    }
+
     const { nextPapel } = confirm
     const { error: err } = await supabase
       .from('profiles')
@@ -368,6 +387,21 @@ export default function AccessRequestsTab() {
   const confirmProps = useMemo(() => {
     if (!confirm) return null
     const label = confirm.user.nome || confirm.user.full_name || confirm.user.email
+    if (confirm.kind === 'delete') {
+      return {
+        title: 'Excluir usuário definitivamente?',
+        description: (
+          <>
+            Tem certeza que deseja excluir <strong className="text-zinc-200">{label}</strong> (
+            {confirm.user.email})? Esta ação é <strong className="text-red-300">definitiva</strong>:
+            remove o acesso, os vínculos de painéis e libera o e-mail no Supabase Auth para um novo
+            cadastro.
+          </>
+        ),
+        confirmLabel: 'Sim, excluir definitivamente',
+        variant: 'destructive' as const,
+      }
+    }
     if (confirm.kind === 'status') {
       const isBlocking = confirm.nextStatus === 'Bloqueado'
       return {
@@ -671,6 +705,19 @@ export default function AccessRequestsTab() {
                               className="whitespace-nowrap px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
                             >
                               <Ban size={13} /> Bloquear
+                            </Button>
+                          </ActionTooltip>
+                        )}
+                        {!isSelf && (
+                          <ActionTooltip label="Excluir usuário definitivamente">
+                            <Button
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => setConfirm({ kind: 'delete', user: u })}
+                              className="whitespace-nowrap px-2 py-1.5 text-xs text-red-400 hover:bg-red-500/10 hover:text-red-300"
+                              aria-label="Excluir usuário definitivamente"
+                            >
+                              <Trash2 size={13} /> Excluir
                             </Button>
                           </ActionTooltip>
                         )}

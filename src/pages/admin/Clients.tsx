@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Check, Copy, Pencil, RefreshCw, UserPlus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  Copy,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Unlock,
+  UserPlus,
+} from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
-import type { Profile } from '../../contexts/AuthContext'
-import type { StatusAcesso } from '../../types'
+import { useAuth, type Profile } from '../../contexts/AuthContext'
+import type { SolicitacaoExclusaoUsuarioRow, StatusAcesso } from '../../types'
 import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, inputCls } from '../../components/ui'
 import ActionTooltip from '../../components/ActionTooltip'
 import ConfirmActionModal from '../../components/ConfirmActionModal'
@@ -11,11 +21,28 @@ import ConfirmActionModal from '../../components/ConfirmActionModal'
 const DEFAULT_INITIAL_PASSWORD = '12345678'
 const ALREADY_REGISTERED = 'Este e-mail já possui cadastro.'
 
+function formatDate(iso: string) {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(
+      new Date(iso),
+    )
+  } catch {
+    return '—'
+  }
+}
+
 function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   if (status === 'Aprovado') {
     return (
       <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Aprovado
+      </span>
+    )
+  }
+  if (status === 'Recusado') {
+    return (
+      <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-xs text-orange-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-orange-400" /> Recusado
       </span>
     )
   }
@@ -29,6 +56,28 @@ function AccessBadge({ status }: { status: StatusAcesso | null | undefined }) {
   return (
     <span className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Pendente
+    </span>
+  )
+}
+
+function DeleteReqBadge({ status }: { status: SolicitacaoExclusaoUsuarioRow['status'] }) {
+  if (status === 'Aprovado') {
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
+        Aprovado
+      </span>
+    )
+  }
+  if (status === 'Recusado') {
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs text-red-300">
+        Recusado
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300">
+      Pendente
     </span>
   )
 }
@@ -267,9 +316,10 @@ function AdminEditUserModal({
         description={
           isBlocking ? (
             <>
-              Tem certeza que deseja salvar os dados e <strong className="text-red-300">bloquear</strong>{' '}
-              o acesso de <strong className="text-zinc-200">{nome.trim()}</strong> ({user.email})?
-              O usuário perderá acesso imediato ao portal.
+              Tem certeza que deseja salvar os dados e{' '}
+              <strong className="text-red-300">bloquear</strong> o acesso de{' '}
+              <strong className="text-zinc-200">{nome.trim()}</strong> ({user.email})? O usuário
+              perderá acesso imediato ao portal.
             </>
           ) : (
             <>
@@ -289,32 +339,192 @@ function AdminEditUserModal({
   )
 }
 
+function RequestDeleteUserModal({
+  user,
+  company,
+  adminId,
+  onClose,
+  onSubmitted,
+}: {
+  user: Profile
+  company: string
+  adminId: string
+  onClose: () => void
+  onSubmitted: (msg: string) => void
+}) {
+  const targetName = user.nome || user.full_name || user.email
+  const alreadyBlocked = user.status_acesso === 'Bloqueado'
+  const [motivo, setMotivo] = useState('')
+  const [blockNow, setBlockNow] = useState(!alreadyBlocked)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    const cleanMotivo = motivo.trim()
+    if (!cleanMotivo) {
+      setError('Informe o motivo da solicitação de exclusão.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      // Evita duplicar solicitação pendente para o mesmo usuário
+      const { data: existing, error: checkErr } = await supabase
+        .from('solicitacoes_exclusao_usuario')
+        .select('id')
+        .eq('target_user_id', user.id)
+        .eq('status', 'Pendente')
+        .maybeSingle()
+
+      if (checkErr) {
+        setError(translateError(checkErr))
+        return
+      }
+      if (existing) {
+        setError('Já existe uma solicitação de exclusão pendente para este usuário.')
+        return
+      }
+
+      const { error: insertErr } = await supabase.from('solicitacoes_exclusao_usuario').insert({
+        admin_id: adminId,
+        target_user_id: user.id,
+        target_nome: targetName,
+        target_email: user.email,
+        nome_empresa: company,
+        motivo: cleanMotivo,
+        status: 'Pendente',
+      })
+
+      if (insertErr) {
+        console.error('[RequestDeleteUserModal] Erro ao inserir solicitação de exclusão:', insertErr)
+        setError(translateError(insertErr))
+        return
+      }
+
+      if (blockNow && !alreadyBlocked) {
+        await supabase.rpc('admin_editar_usuario_empresa', {
+          p_user_id: user.id,
+          p_nome: targetName,
+          p_status_acesso: 'Bloqueado',
+        })
+      }
+
+      onSubmitted(
+        blockNow && !alreadyBlocked
+          ? `Solicitação de exclusão de ${targetName} enviada ao Master e acesso bloqueado imediatamente.`
+          : `Solicitação de exclusão de ${targetName} enviada ao Master para análise.`,
+      )
+      onClose()
+    } catch (err) {
+      console.error('[RequestDeleteUserModal] Exceção ao solicitar exclusão:', err)
+      setError(translateError(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal title="Solicitar Exclusão de Usuário" onClose={() => !saving && onClose()}>
+      <form onSubmit={submit} className="space-y-4">
+        <ErrorBox message={error} />
+
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5 text-sm">
+          <p className="font-medium text-zinc-100">{targetName}</p>
+          <p className="text-xs text-zinc-400">{user.email}</p>
+        </div>
+
+        <Field label="Motivo da exclusão (obrigatório)">
+          <textarea
+            required
+            rows={3}
+            className={inputCls}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Ex: Colaborador desligado da empresa..."
+          />
+        </Field>
+
+        {!alreadyBlocked && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-amber-400"
+              checked={blockNow}
+              onChange={(e) => setBlockNow(e.target.checked)}
+            />
+            <span>
+              <strong>Bloquear acesso imediatamente</strong> enquanto aguarda o Master concluir a
+              exclusão definitiva.
+            </span>
+          </label>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" disabled={saving} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="danger" loading={saving}>
+            <Trash2 size={14} /> Enviar Solicitação
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 export default function Clients({ company }: { company: string }) {
+  const { profile: me } = useAuth()
   const [rows, setRows] = useState<Profile[] | null>(null)
+  const [deleteRequests, setDeleteRequests] = useState<SolicitacaoExclusaoUsuarioRow[] | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [editingUser, setEditingUser] = useState<Profile | null>(null)
+  const [deletingUser, setDeletingUser] = useState<Profile | null>(null)
+  const [togglingUser, setTogglingUser] = useState<{
+    user: Profile
+    nextStatus: 'Aprovado' | 'Bloqueado'
+  } | null>(null)
+  const [busyToggle, setBusyToggle] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setError(null)
-    const { data, error: err } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('nome_empresa', company)
-      .order('criado_em', { ascending: false })
+    const [uRes, dRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('*')
+        .eq('nome_empresa', company)
+        .order('criado_em', { ascending: false }),
+      supabase
+        .from('solicitacoes_exclusao_usuario')
+        .select('*')
+        .eq('nome_empresa', company)
+        .order('created_at', { ascending: false }),
+    ])
 
+    const err = uRes.error || dRes.error
     if (err) {
       setError(translateError(err))
       return
     }
-    setRows((data ?? []) as Profile[])
+    setRows((uRes.data ?? []) as Profile[])
+    setDeleteRequests((dRes.data ?? []) as SolicitacaoExclusaoUsuarioRow[])
   }, [company])
 
   useEffect(() => {
     load()
   }, [load])
+
+  const pendingDeleteUserIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const r of deleteRequests ?? []) {
+      if (r.status === 'Pendente') set.add(r.target_user_id)
+    }
+    return set
+  }, [deleteRequests])
 
   async function copyEmail(user: Profile) {
     try {
@@ -326,8 +536,37 @@ export default function Clients({ company }: { company: string }) {
     }
   }
 
+  async function confirmToggleStatus() {
+    if (!togglingUser) return
+    const { user, nextStatus } = togglingUser
+    setBusyToggle(true)
+    setError(null)
+    setFeedback(null)
+
+    const userName = user.nome || user.full_name || user.email
+    const { error: rpcErr } = await supabase.rpc('admin_editar_usuario_empresa', {
+      p_user_id: user.id,
+      p_nome: userName,
+      p_status_acesso: nextStatus,
+    })
+
+    setBusyToggle(false)
+    setTogglingUser(null)
+    if (rpcErr) {
+      console.error('[Clients] Erro ao bloquear/desbloquear usuário:', rpcErr)
+      setError(translateError(rpcErr))
+      return
+    }
+    setFeedback(
+      nextStatus === 'Bloqueado'
+        ? `Acesso de ${userName} bloqueado com sucesso.`
+        : `Acesso de ${userName} desbloqueado com sucesso.`,
+    )
+    load()
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Usuários da Empresa</h1>
@@ -373,16 +612,19 @@ export default function Clients({ company }: { company: string }) {
             <tbody className="divide-y divide-zinc-800">
               {rows.map((u) => {
                 const papel = u.papel ?? (u.role === 'admin' ? 'Admin' : 'Comum')
-                const canEdit = papel === 'Comum'
+                const canManage = papel === 'Comum'
+                const isBlocked = u.status_acesso === 'Bloqueado'
+                const hasPendingDelete = pendingDeleteUserIds.has(u.id)
+
                 return (
                   <tr key={u.id} className="hover:bg-zinc-900/40">
-                    <td className="max-w-[180px] truncate px-3 py-3 font-medium">
+                    <td className="max-w-[160px] truncate px-3 py-3 font-medium">
                       {u.nome || u.full_name || '—'}
                     </td>
                     <td className="px-3 py-3 text-zinc-400">
                       <div className="flex items-center gap-1">
                         <ActionTooltip label={u.email}>
-                          <span className="max-w-[220px] truncate">{u.email}</span>
+                          <span className="max-w-[200px] truncate">{u.email}</span>
                         </ActionTooltip>
                         <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
                           <button
@@ -416,17 +658,65 @@ export default function Clients({ company }: { company: string }) {
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                        {canEdit && (
-                          <ActionTooltip label="Editar dados do usuário">
-                            <Button
-                              variant="ghost"
-                              onClick={() => setEditingUser(u)}
-                              className="whitespace-nowrap px-2.5 py-1.5 text-xs"
+                      <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                        {canManage && (
+                          <>
+                            <ActionTooltip label="Editar dados do usuário">
+                              <Button
+                                variant="ghost"
+                                onClick={() => setEditingUser(u)}
+                                className="whitespace-nowrap px-2 py-1.5 text-xs"
+                              >
+                                <Pencil size={13} /> Editar
+                              </Button>
+                            </ActionTooltip>
+
+                            <ActionTooltip
+                              label={isBlocked ? 'Desbloquear usuário' : 'Bloquear usuário'}
                             >
-                              <Pencil size={13} /> Editar
-                            </Button>
-                          </ActionTooltip>
+                              <Button
+                                variant="ghost"
+                                onClick={() =>
+                                  setTogglingUser({
+                                    user: u,
+                                    nextStatus: isBlocked ? 'Aprovado' : 'Bloqueado',
+                                  })
+                                }
+                                className={`whitespace-nowrap px-2 py-1.5 text-xs ${
+                                  isBlocked
+                                    ? 'text-emerald-400 hover:text-emerald-300'
+                                    : 'text-amber-400 hover:text-amber-300'
+                                }`}
+                              >
+                                {isBlocked ? (
+                                  <>
+                                    <Unlock size={13} /> Desbloquear
+                                  </>
+                                ) : (
+                                  <>
+                                    <Ban size={13} /> Bloquear
+                                  </>
+                                )}
+                              </Button>
+                            </ActionTooltip>
+
+                            <ActionTooltip
+                              label={
+                                hasPendingDelete
+                                  ? 'Já existe uma solicitação de exclusão pendente para este usuário'
+                                  : 'Solicitar exclusão do usuário ao Master'
+                              }
+                            >
+                              <Button
+                                variant="ghost"
+                                disabled={hasPendingDelete}
+                                onClick={() => setDeletingUser(u)}
+                                className="whitespace-nowrap px-2 py-1.5 text-xs text-red-400 hover:bg-red-500/10 hover:text-red-300"
+                              >
+                                <Trash2 size={13} /> Solicitar Exclusão
+                              </Button>
+                            </ActionTooltip>
+                          </>
                         )}
                       </div>
                     </td>
@@ -439,6 +729,41 @@ export default function Clients({ company }: { company: string }) {
             <EmptyState text="Nenhum usuário cadastrado nesta empresa." />
           )}
         </div>
+      )}
+
+      {/* Card compacto: Solicitações de Exclusão Enviadas */}
+      {deleteRequests && deleteRequests.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-5">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight">
+              Solicitações de Exclusão Enviadas
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Acompanhe os pedidos de exclusão definitiva enviados ao Master.
+            </p>
+          </div>
+          <div className="divide-y divide-zinc-800">
+            {deleteRequests.map((r) => (
+              <div key={r.id} className="space-y-1.5 py-3 first:pt-1 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-medium text-zinc-100">{r.target_nome}</span>
+                    <span className="text-xs text-zinc-400">({r.target_email})</span>
+                    <DeleteReqBadge status={r.status} />
+                  </div>
+                  <span className="text-xs text-zinc-500">{formatDate(r.created_at)}</span>
+                </div>
+                <p className="text-xs text-zinc-400">Motivo: {r.motivo}</p>
+                {r.observacao_master?.trim() && (
+                  <p className="flex items-center gap-1.5 text-xs text-red-300">
+                    <AlertTriangle size={12} className="shrink-0" />
+                    Observação do Master: {r.observacao_master}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {creating && (
@@ -463,6 +788,56 @@ export default function Clients({ company }: { company: string }) {
             setFeedback(`Dados de ${label} atualizados com sucesso.`)
             load()
           }}
+        />
+      )}
+
+      {deletingUser && me && (
+        <RequestDeleteUserModal
+          user={deletingUser}
+          company={company}
+          adminId={me.id}
+          onClose={() => setDeletingUser(null)}
+          onSubmitted={(msg) => {
+            setFeedback(msg)
+            load()
+          }}
+        />
+      )}
+
+      {togglingUser && (
+        <ConfirmActionModal
+          open={Boolean(togglingUser)}
+          title={
+            togglingUser.nextStatus === 'Bloqueado'
+              ? 'Bloquear usuário da empresa?'
+              : 'Desbloquear usuário da empresa?'
+          }
+          description={
+            togglingUser.nextStatus === 'Bloqueado' ? (
+              <>
+                Tem certeza que deseja bloquear o acesso de{' '}
+                <strong className="text-zinc-200">
+                  {togglingUser.user.nome || togglingUser.user.full_name || togglingUser.user.email}
+                </strong>{' '}
+                ({togglingUser.user.email})? O usuário perderá acesso imediato ao portal.
+              </>
+            ) : (
+              <>
+                Tem certeza que deseja desbloquear o acesso de{' '}
+                <strong className="text-zinc-200">
+                  {togglingUser.user.nome || togglingUser.user.full_name || togglingUser.user.email}
+                </strong>{' '}
+                ({togglingUser.user.email})?
+              </>
+            )
+          }
+          confirmLabel={
+            togglingUser.nextStatus === 'Bloqueado' ? 'Sim, bloquear' : 'Sim, desbloquear'
+          }
+          variant={togglingUser.nextStatus === 'Bloqueado' ? 'destructive' : 'primary'}
+          loading={busyToggle}
+          onConfirm={confirmToggleStatus}
+          onCancel={() => setTogglingUser(null)}
         />
       )}
     </div>
