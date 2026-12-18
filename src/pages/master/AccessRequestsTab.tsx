@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Plus, RefreshCw, ShieldAlert, ShieldCheck, Ban, Clock } from 'lucide-react'
+import { Ban, Check, Clock, Copy, Plus, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import { useAuth, type Profile } from '../../contexts/AuthContext'
 import type { Papel, StatusAcesso } from '../../types'
 import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
 import NewClientModal from '../../components/NewClientModal'
+import ConfirmActionModal from '../../components/ConfirmActionModal'
+import ActionTooltip from '../../components/ActionTooltip'
 
 type FilterStatus = 'Todos' | StatusAcesso
+
+type PendingConfirm =
+  | { kind: 'status'; user: Profile; nextStatus: StatusAcesso }
+  | { kind: 'papel'; user: Profile; nextPapel: Papel }
+  | null
 
 function formatDate(iso: string | null | undefined) {
   if (!iso) return '—'
@@ -47,7 +54,9 @@ export default function AccessRequestsTab() {
   const [rows, setRows] = useState<Profile[] | null>(null)
   const [filter, setFilter] = useState<FilterStatus>('Todos')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [creatingClient, setCreatingClient] = useState(false)
+  const [confirm, setConfirm] = useState<PendingConfirm>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -90,37 +99,45 @@ export default function AccessRequestsTab() {
     )
   }, [rows, filter])
 
-  async function updateStatus(user: Profile, nextStatus: StatusAcesso) {
-    if (user.id === me?.id && nextStatus === 'Bloqueado') return
-    setBusyId(user.id)
-    setError(null)
-    setFeedback(null)
-
-    const { error: err } = await supabase
-      .from('profiles')
-      .update({
-        status_acesso: nextStatus,
-        is_active: nextStatus === 'Aprovado',
-      })
-      .eq('id', user.id)
-
-    setBusyId(null)
-    if (err) {
-      setError(translateError(err))
-      return
+  async function copyEmail(user: Profile) {
+    try {
+      await navigator.clipboard.writeText(user.email)
+      setCopiedId(user.id)
+      setTimeout(() => setCopiedId((prev) => (prev === user.id ? null : prev)), 1500)
+    } catch {
+      /* ignora */
     }
-    setFeedback(
-      `${user.nome || user.full_name || user.email} marcado como ${nextStatus}.`,
-    )
-    load()
   }
 
-  async function updatePapel(user: Profile, nextPapel: Papel) {
-    if (user.id === me?.id && nextPapel !== 'Master') return
+  async function executeConfirm() {
+    if (!confirm) return
+    const { user } = confirm
     setBusyId(user.id)
     setError(null)
     setFeedback(null)
 
+    if (confirm.kind === 'status') {
+      const { nextStatus } = confirm
+      const { error: err } = await supabase
+        .from('profiles')
+        .update({
+          status_acesso: nextStatus,
+          is_active: nextStatus === 'Aprovado',
+        })
+        .eq('id', user.id)
+
+      setBusyId(null)
+      setConfirm(null)
+      if (err) {
+        setError(translateError(err))
+        return
+      }
+      setFeedback(`${user.nome || user.full_name || user.email} marcado como ${nextStatus}.`)
+      load()
+      return
+    }
+
+    const { nextPapel } = confirm
     const { error: err } = await supabase
       .from('profiles')
       .update({
@@ -130,15 +147,52 @@ export default function AccessRequestsTab() {
       .eq('id', user.id)
 
     setBusyId(null)
+    setConfirm(null)
     if (err) {
       setError(translateError(err))
       return
     }
-    setFeedback(
-      `Papel de ${user.nome || user.full_name || user.email} atualizado para ${nextPapel}.`,
-    )
+    setFeedback(`Papel de ${user.nome || user.full_name || user.email} atualizado para ${nextPapel}.`)
     load()
   }
+
+  const confirmProps = useMemo(() => {
+    if (!confirm) return null
+    const label = confirm.user.nome || confirm.user.full_name || confirm.user.email
+    if (confirm.kind === 'status') {
+      const isBlocking = confirm.nextStatus === 'Bloqueado'
+      return {
+        title: isBlocking ? 'Bloquear acesso do usuário?' : 'Aprovar acesso do usuário?',
+        description: isBlocking ? (
+          <>
+            Tem certeza que deseja bloquear{' '}
+            <strong className="text-zinc-200">{label}</strong> ({confirm.user.email})? O usuário
+            perderá imediatamente o acesso ao portal.
+          </>
+        ) : (
+          <>
+            Tem certeza que deseja aprovar o acesso de{' '}
+            <strong className="text-zinc-200">{label}</strong> ({confirm.user.email}) ao portal?
+          </>
+        ),
+        confirmLabel: isBlocking ? 'Sim, bloquear' : 'Sim, aprovar',
+        variant: (isBlocking ? 'destructive' : 'primary') as 'destructive' | 'primary',
+      }
+    }
+    return {
+      title: 'Alterar papel do usuário?',
+      description: (
+        <>
+          Tem certeza que deseja alterar o papel de{' '}
+          <strong className="text-zinc-200">{label}</strong> ({confirm.user.email}) para{' '}
+          <strong className="text-zinc-100">{confirm.nextPapel}</strong>? Isso modifica diretamente
+          as permissões deste usuário no sistema.
+        </>
+      ),
+      confirmLabel: `Alterar para ${confirm.nextPapel}`,
+      variant: 'primary' as const,
+    }
+  }, [confirm])
 
   return (
     <div className="space-y-6">
@@ -150,12 +204,16 @@ export default function AccessRequestsTab() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={load}>
-            <RefreshCw size={15} /> Atualizar
-          </Button>
-          <Button variant="primary" onClick={() => setCreatingClient(true)}>
-            <Plus size={16} /> Novo Cliente
-          </Button>
+          <ActionTooltip label="Atualizar lista de usuários">
+            <Button onClick={load}>
+              <RefreshCw size={15} /> Atualizar
+            </Button>
+          </ActionTooltip>
+          <ActionTooltip label="Cadastrar novo cliente com senha padrão inicial">
+            <Button variant="primary" onClick={() => setCreatingClient(true)}>
+              <Plus size={16} /> Novo Cliente
+            </Button>
+          </ActionTooltip>
         </div>
       </div>
 
@@ -269,25 +327,51 @@ export default function AccessRequestsTab() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-zinc-400">{u.email}</td>
+                    <td className="px-4 py-3 text-zinc-400">
+                      <div className="flex items-center gap-1.5">
+                        <span>{u.email}</span>
+                        <ActionTooltip label={copiedId === u.id ? 'E-mail copiado!' : 'Copiar e-mail'}>
+                          <button
+                            type="button"
+                            onClick={() => copyEmail(u)}
+                            className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                            aria-label="Copiar e-mail"
+                          >
+                            {copiedId === u.id ? (
+                              <Check size={13} className="text-emerald-400" />
+                            ) : (
+                              <Copy size={13} />
+                            )}
+                          </button>
+                        </ActionTooltip>
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-zinc-400">{u.nome_empresa || '—'}</td>
                     <td className="px-4 py-3">
-                      <select
-                        aria-label={`Papel de ${u.email}`}
-                        disabled={isSelf || isBusy}
-                        title={
+                      <ActionTooltip
+                        label={
                           isSelf
-                            ? 'Você não pode rebaixar o seu próprio papel Master.'
-                            : 'Alterar papel do usuário'
+                            ? 'Você não pode alterar seu próprio papel Master'
+                            : 'Alterar papel de permissão do usuário'
                         }
-                        value={currentPapel}
-                        onChange={(e) => updatePapel(u, e.target.value as Papel)}
-                        className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <option value="Comum">Comum</option>
-                        <option value="Admin">Admin</option>
-                        <option value="Master">Master</option>
-                      </select>
+                        <select
+                          aria-label={`Papel de ${u.email}`}
+                          disabled={isSelf || isBusy}
+                          value={currentPapel}
+                          onChange={(e) => {
+                            const next = e.target.value as Papel
+                            if (next !== currentPapel) {
+                              setConfirm({ kind: 'papel', user: u, nextPapel: next })
+                            }
+                          }}
+                          className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <option value="Comum">Comum</option>
+                          <option value="Admin">Admin</option>
+                          <option value="Master">Master</option>
+                        </select>
+                      </ActionTooltip>
                     </td>
                     <td className="px-4 py-3">
                       <AccessBadge status={currentStatus} />
@@ -298,29 +382,38 @@ export default function AccessRequestsTab() {
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
                         {currentStatus !== 'Aprovado' && (
-                          <Button
-                            variant="primary"
-                            loading={isBusy}
-                            onClick={() => updateStatus(u, 'Aprovado')}
-                            className="px-2.5 py-1.5 text-xs"
-                          >
-                            <Check size={14} /> Aprovar
-                          </Button>
+                          <ActionTooltip label="Aprovar acesso">
+                            <Button
+                              variant="primary"
+                              loading={isBusy}
+                              onClick={() =>
+                                setConfirm({ kind: 'status', user: u, nextStatus: 'Aprovado' })
+                              }
+                              className="px-2.5 py-1.5 text-xs"
+                            >
+                              <Check size={14} /> Aprovar
+                            </Button>
+                          </ActionTooltip>
                         )}
                         {currentStatus !== 'Bloqueado' && (
-                          <Button
-                            variant="ghost"
-                            disabled={isSelf || isBusy}
-                            title={
+                          <ActionTooltip
+                            label={
                               isSelf
-                                ? 'Você não pode bloquear a sua própria conta Master.'
-                                : 'Bloquear acesso do usuário'
+                                ? 'Você não pode bloquear sua própria conta Master'
+                                : 'Bloquear usuário'
                             }
-                            onClick={() => updateStatus(u, 'Bloqueado')}
-                            className="px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
                           >
-                            <Ban size={14} /> Bloquear
-                          </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={isSelf || isBusy}
+                              onClick={() =>
+                                setConfirm({ kind: 'status', user: u, nextStatus: 'Bloqueado' })
+                              }
+                              className="px-2.5 py-1.5 text-xs text-red-400 hover:text-red-300"
+                            >
+                              <Ban size={14} /> Bloquear
+                            </Button>
+                          </ActionTooltip>
                         )}
                       </div>
                     </td>
@@ -334,13 +427,29 @@ export default function AccessRequestsTab() {
           )}
         </div>
       )}
+
       {creatingClient && (
         <NewClientModal
           onClose={() => setCreatingClient(false)}
           onSaved={() => {
-            setFeedback('Acesso criado com a senha padrão inicial 12345678. O cliente definirá nova senha e PIN no primeiro acesso.')
+            setFeedback(
+              'Acesso criado com a senha padrão inicial 12345678. O cliente definirá nova senha e PIN no primeiro acesso.',
+            )
             load()
           }}
+        />
+      )}
+
+      {confirmProps && (
+        <ConfirmActionModal
+          open={Boolean(confirm)}
+          title={confirmProps.title}
+          description={confirmProps.description}
+          confirmLabel={confirmProps.confirmLabel}
+          variant={confirmProps.variant}
+          loading={Boolean(busyId)}
+          onConfirm={executeConfirm}
+          onCancel={() => setConfirm(null)}
         />
       )}
     </div>

@@ -5,6 +5,8 @@ import { translateError } from '../../lib/errorTranslator'
 import type { Profile } from '../../contexts/AuthContext'
 import type { SolicitacaoAlteracaoRow } from '../../types'
 import { Button, EmptyState, ErrorBox, Spinner } from '../../components/ui'
+import ConfirmActionModal from '../../components/ConfirmActionModal'
+import ActionTooltip from '../../components/ActionTooltip'
 
 function formatDate(iso: string) {
   try {
@@ -16,10 +18,13 @@ function formatDate(iso: string) {
   }
 }
 
+type PendingDecision = { kind: 'approve' | 'reject'; item: SolicitacaoAlteracaoRow } | null
+
 export default function DataRequestsTab() {
   const [rows, setRows] = useState<SolicitacaoAlteracaoRow[] | null>(null)
   const [profilesById, setProfilesById] = useState<Record<string, Profile>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [decision, setDecision] = useState<PendingDecision>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -50,31 +55,34 @@ export default function DataRequestsTab() {
     load()
   }, [load])
 
-  async function handleApprove(item: SolicitacaoAlteracaoRow) {
+  async function executeDecision() {
+    if (!decision) return
+    const { kind, item } = decision
     setBusyId(item.id)
     setError(null)
     setFeedback(null)
-    const { error: err } = await supabase.rpc('master_aprovar_solicitacao', {
-      p_solicitacao_id: item.id,
-    })
-    setBusyId(null)
-    if (err) {
-      setError(translateError(err))
+
+    if (kind === 'approve') {
+      const { error: err } = await supabase.rpc('master_aprovar_solicitacao', {
+        p_solicitacao_id: item.id,
+      })
+      setBusyId(null)
+      setDecision(null)
+      if (err) {
+        setError(translateError(err))
+        return
+      }
+      setFeedback('Solicitação aprovada e aplicada com sucesso.')
+      load()
       return
     }
-    setFeedback('Solicitação aprovada e aplicada com sucesso.')
-    load()
-  }
 
-  async function handleReject(item: SolicitacaoAlteracaoRow) {
-    setBusyId(item.id)
-    setError(null)
-    setFeedback(null)
     const { error: err } = await supabase
       .from('solicitacoes_alteracao')
       .update({ status: 'Recusado' })
       .eq('id', item.id)
     setBusyId(null)
+    setDecision(null)
     if (err) {
       setError(translateError(err))
       return
@@ -92,9 +100,11 @@ export default function DataRequestsTab() {
             Pedidos pendentes de edição ou exclusão aguardando decisão do Master.
           </p>
         </div>
-        <Button onClick={load}>
-          <RefreshCw size={15} /> Atualizar
-        </Button>
+        <ActionTooltip label="Atualizar solicitações pendentes">
+          <Button onClick={load}>
+            <RefreshCw size={15} /> Atualizar
+          </Button>
+        </ActionTooltip>
       </div>
 
       <ErrorBox message={error} />
@@ -121,7 +131,7 @@ export default function DataRequestsTab() {
             return (
               <div
                 key={item.id}
-                className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-4"
+                className="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -142,28 +152,35 @@ export default function DataRequestsTab() {
                     <p className="text-xs text-zinc-400">
                       Solicitante:{' '}
                       <strong className="text-zinc-200">
-                        {requester?.nome || requester?.full_name || requester?.email || item.solicitante_id}
+                        {requester?.nome ||
+                          requester?.full_name ||
+                          requester?.email ||
+                          item.solicitante_id}
                       </strong>
                       {requester?.email ? ` (${requester.email})` : ''} · {formatDate(item.criado_em)}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      disabled={isBusy}
-                      onClick={() => handleReject(item)}
-                      className="text-red-400 hover:text-red-300"
-                    >
-                      <XCircle size={15} /> Recusar
-                    </Button>
-                    <Button
-                      variant="primary"
-                      loading={isBusy}
-                      onClick={() => handleApprove(item)}
-                    >
-                      <Check size={15} /> Aprovar
-                    </Button>
+                    <ActionTooltip label="Recusar solicitação">
+                      <Button
+                        variant="ghost"
+                        disabled={isBusy}
+                        onClick={() => setDecision({ kind: 'reject', item })}
+                        className="text-red-400 hover:text-red-300"
+                      >
+                        <XCircle size={15} /> Recusar
+                      </Button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Aprovar e aplicar alteração">
+                      <Button
+                        variant="primary"
+                        loading={isBusy}
+                        onClick={() => setDecision({ kind: 'approve', item })}
+                      >
+                        <Check size={15} /> Aprovar
+                      </Button>
+                    </ActionTooltip>
                   </div>
                 </div>
 
@@ -188,6 +205,39 @@ export default function DataRequestsTab() {
             )
           })}
         </div>
+      )}
+
+      {decision && (
+        <ConfirmActionModal
+          open={Boolean(decision)}
+          title={
+            decision.kind === 'approve'
+              ? 'Aprovar solicitação de alteração?'
+              : 'Recusar solicitação de alteração?'
+          }
+          description={
+            decision.kind === 'approve' ? (
+              <>
+                Tem certeza que deseja aprovar o pedido de{' '}
+                <strong className="text-zinc-200">{decision.item.tipo_solicitacao}</strong> em{' '}
+                <code className="text-zinc-200">{decision.item.tabela_alvo}</code>? A alteração será
+                aplicada imediatamente no banco de dados.
+              </>
+            ) : (
+              <>
+                Tem certeza que deseja recusar o pedido de{' '}
+                <strong className="text-zinc-200">{decision.item.tipo_solicitacao}</strong> em{' '}
+                <code className="text-zinc-200">{decision.item.tabela_alvo}</code>? Nenhuma alteração
+                será aplicada.
+              </>
+            )
+          }
+          confirmLabel={decision.kind === 'approve' ? 'Sim, aprovar' : 'Sim, recusar'}
+          variant={decision.kind === 'reject' ? 'destructive' : 'primary'}
+          loading={Boolean(busyId)}
+          onConfirm={executeDecision}
+          onCancel={() => setDecision(null)}
+        />
       )}
     </div>
   )

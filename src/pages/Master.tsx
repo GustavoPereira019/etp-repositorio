@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import {
-  Activity,
+  BarChart3,
   Crown,
   Eye,
   FileCheck2,
@@ -17,13 +17,13 @@ import MyProfileModal from '../components/MyProfileModal'
 import AccessRequestsTab from './master/AccessRequestsTab'
 import DataRequestsTab from './master/DataRequestsTab'
 import MasterDashboardsTab from './master/MasterDashboardsTab'
-import AuditTab from './master/AuditTab'
+import AnalyticsTab from './master/AnalyticsTab'
 
 const tabs = [
   { to: '/master', label: 'Acessos & Aprovações', icon: ShieldCheck, end: true },
   { to: '/master/solicitacoes-dados', label: 'Solicitações de Dados', icon: FileCheck2, end: false },
   { to: '/master/paineis', label: 'Painéis & Vínculos', icon: MonitorPlay, end: false },
-  { to: '/master/auditoria', label: 'Auditoria', icon: Activity, end: false },
+  { to: '/master/analise', label: 'Análise', icon: BarChart3, end: false },
 ]
 
 export default function Master() {
@@ -131,7 +131,8 @@ export default function Master() {
           <Route index element={<AccessRequestsTab />} />
           <Route path="solicitacoes-dados" element={<DataRequestsTab />} />
           <Route path="paineis" element={<MasterDashboardsTab />} />
-          <Route path="auditoria" element={<AuditTab />} />
+          <Route path="analise" element={<AnalyticsTab />} />
+          <Route path="auditoria" element={<Navigate to="/master/analise" replace />} />
           <Route path="*" element={<Navigate to="/master" replace />} />
         </Routes>
       </main>
