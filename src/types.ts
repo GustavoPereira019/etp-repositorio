@@ -52,6 +52,7 @@ export interface SolicitacaoPainelRow {
   titulo_painel: string
   descricao: string
   link_referencia: string | null
+  dashboard_id?: string | null
   status: 'Pendente' | 'Aprovado' | 'Recusado'
   observacao_master: string | null
   created_at: string

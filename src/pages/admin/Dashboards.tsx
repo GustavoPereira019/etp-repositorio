@@ -203,12 +203,16 @@ function RequestDashboardModal({
             />
           </Field>
 
-          <Field label="Link ou referência (opcional)">
+          <Field
+            label="Link do Painel (URL Power BI / Fabric)"
+            hint="Cole a URL pública/embed do Power BI ou Fabric para publicação direta após aprovação do Master."
+          >
             <input
+              type="url"
               className={inputCls}
               value={linkRef}
               onChange={(e) => setLinkRef(e.target.value)}
-              placeholder="URL ou documento de referência"
+              placeholder="https://app.powerbi.com/view?r=..."
             />
           </Field>
 
@@ -282,7 +286,7 @@ export default function Dashboards({ company }: { company: string }) {
         .from('dashboards')
         .select('*')
         .eq('nome_empresa', company)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: true }),
       supabase
         .from('solicitacoes_paineis')
         .select('*')

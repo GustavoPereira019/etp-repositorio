@@ -1,10 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Building2, Check, ExternalLink, RefreshCw, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  ExternalLink,
+  RefreshCw,
+  Rocket,
+  XCircle,
+} from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { translateError } from '../../lib/errorTranslator'
 import type { Profile } from '../../contexts/AuthContext'
-import type { SolicitacaoAlteracaoRow, SolicitacaoPainelRow } from '../../types'
-import { Button, EmptyState, ErrorBox, Modal, Spinner, inputCls } from '../../components/ui'
+import type {
+  NivelAcesso,
+  SolicitacaoAlteracaoRow,
+  SolicitacaoPainelRow,
+} from '../../types'
+import { Button, EmptyState, ErrorBox, Field, Modal, Spinner, inputCls } from '../../components/ui'
 import ConfirmActionModal from '../../components/ConfirmActionModal'
 import ActionTooltip from '../../components/ActionTooltip'
 
@@ -18,12 +30,16 @@ function formatDate(iso: string) {
   }
 }
 
-type DashFilter = 'Todos' | 'Pendente' | 'Aprovado' | 'Recusado'
+function validHttpsUrl(u: string) {
+  try {
+    return new URL(u).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
 
-type PendingDecision =
-  | { scope: 'data'; kind: 'approve' | 'reject'; item: SolicitacaoAlteracaoRow }
-  | { scope: 'dashboard'; kind: 'approve'; item: SolicitacaoPainelRow }
-  | null
+type DashFilter = 'Todos' | 'Pendente' | 'Aprovado' | 'Recusado'
+type PendingDataDecision = { kind: 'approve' | 'reject'; item: SolicitacaoAlteracaoRow } | null
 
 function DashStatusBadge({ status }: { status: SolicitacaoPainelRow['status'] }) {
   if (status === 'Aprovado') {
@@ -47,13 +63,206 @@ function DashStatusBadge({ status }: { status: SolicitacaoPainelRow['status'] })
   )
 }
 
+function ApproveAndPublishModal({
+  request,
+  onClose,
+  onPublished,
+}: {
+  request: SolicitacaoPainelRow
+  onClose: () => void
+  onPublished: (message: string) => void
+}) {
+  const [titulo, setTitulo] = useState(request.titulo_painel)
+  const [embedUrl, setEmbedUrl] = useState(request.link_referencia ?? '')
+  const [descricao, setDescricao] = useState(request.descricao ?? '')
+  const [nivelAcesso, setNivelAcesso] = useState<NivelAcesso>('todos')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const alreadyApproved = request.status === 'Aprovado'
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+
+    const cleanTitulo = titulo.trim()
+    const cleanUrl = embedUrl.trim()
+    const cleanDesc = descricao.trim()
+
+    if (!cleanTitulo) {
+      setError('Informe o título do painel.')
+      return
+    }
+    if (!cleanUrl || !validHttpsUrl(cleanUrl)) {
+      setError('Informe uma URL válida do Power BI ou Fabric iniciando com https://')
+      return
+    }
+
+    setSaving(true)
+    try {
+      let dashboardId = request.dashboard_id ?? null
+
+      // 1. Cria o painel em public.dashboards apenas se ainda não existir dashboard_id
+      if (!dashboardId) {
+        const { data: created, error: insertErr } = await supabase
+          .from('dashboards')
+          .insert({
+            titulo: cleanTitulo,
+            title: cleanTitulo,
+            descricao: cleanDesc || null,
+            description: cleanDesc || null,
+            embed_url: cleanUrl,
+            nome_empresa: request.nome_empresa,
+            nivel_acesso: nivelAcesso,
+            ativo: true,
+            is_active: true,
+          })
+          .select('id')
+          .single()
+
+        if (insertErr || !created?.id) {
+          console.error('[ApproveAndPublishModal] Erro ao inserir em dashboards:', insertErr)
+          setError(translateError(insertErr ?? 'Falha ao publicar painel.'))
+          setSaving(false)
+          return
+        }
+        dashboardId = created.id as string
+      }
+
+      // 2. Marca a solicitação como Aprovada via RPC (se ainda não estava aprovada)
+      if (!alreadyApproved) {
+        const { error: rpcErr } = await supabase.rpc('master_decidir_solicitacao_painel', {
+          p_id: request.id,
+          p_status: 'Aprovado',
+          p_observacao_master: null,
+        })
+        if (rpcErr) {
+          console.error(
+            '[ApproveAndPublishModal] Erro ao aprovar via master_decidir_solicitacao_painel:',
+            rpcErr,
+          )
+          setError(translateError(rpcErr))
+          setSaving(false)
+          return
+        }
+      }
+
+      // 3. Salva o dashboard_id na solicitação para rastreabilidade e evitar duplicidade
+      const { error: linkErr } = await supabase
+        .from('solicitacoes_paineis')
+        .update({ dashboard_id: dashboardId })
+        .eq('id', request.id)
+
+      if (linkErr) {
+        console.error(
+          '[ApproveAndPublishModal] Painel criado, mas falha ao vincular dashboard_id na solicitação:',
+          linkErr,
+        )
+      }
+
+      onPublished(
+        `Painel "${cleanTitulo}" publicado automaticamente para ${request.nome_empresa} e solicitação aprovada.`,
+      )
+      onClose()
+    } catch (err) {
+      console.error('[ApproveAndPublishModal] Exceção ao aprovar/publicar painel:', err)
+      setError(translateError(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={alreadyApproved ? 'Publicar Painel Aprovado' : 'Aprovar e Publicar Painel'}
+      onClose={() => !saving && onClose()}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <ErrorBox message={error} />
+        <p className="text-xs text-zinc-400">
+          Revise os dados abaixo. Ao confirmar, o painel será publicado automaticamente em{' '}
+          <strong className="text-zinc-200">{request.nome_empresa}</strong> e liberado conforme o
+          nível de acesso escolhido.
+        </p>
+
+        <Field label="Título do Painel">
+          <input
+            required
+            className={inputCls}
+            value={titulo}
+            onChange={(e) => setTitulo(e.target.value)}
+            placeholder="Nome do painel"
+          />
+        </Field>
+
+        <Field
+          label="Link / URL do Painel (obrigatório)"
+          hint="Endereço embed/público do Power BI ou Microsoft Fabric (https://...)."
+        >
+          <input
+            required
+            type="url"
+            className={inputCls}
+            value={embedUrl}
+            onChange={(e) => setEmbedUrl(e.target.value)}
+            placeholder="https://app.powerbi.com/view?r=..."
+          />
+        </Field>
+
+        <Field label="Descrição">
+          <textarea
+            rows={2}
+            className={inputCls}
+            value={descricao}
+            onChange={(e) => setDescricao(e.target.value)}
+          />
+        </Field>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Empresa">
+            <input
+              disabled
+              readOnly
+              value={request.nome_empresa}
+              className={`${inputCls} cursor-not-allowed opacity-60`}
+            />
+          </Field>
+
+          <Field label="Nível de Acesso">
+            <select
+              className={inputCls}
+              value={nivelAcesso}
+              onChange={(e) => setNivelAcesso(e.target.value as NivelAcesso)}
+            >
+              <option value="todos">Todos da empresa (Padrão)</option>
+              <option value="especificos">Pessoas específicas</option>
+              <option value="admin_only">Somente Admin e Master</option>
+            </select>
+          </Field>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" disabled={saving} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={saving}>
+            <Rocket size={14} />{' '}
+            {alreadyApproved ? 'Publicar Painel' : 'Aprovar e Publicar Painel'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 export default function DataRequestsTab() {
   const [rows, setRows] = useState<SolicitacaoAlteracaoRow[] | null>(null)
   const [dashRequests, setDashRequests] = useState<SolicitacaoPainelRow[] | null>(null)
   const [dashFilter, setDashFilter] = useState<DashFilter>('Todos')
   const [profilesById, setProfilesById] = useState<Record<string, Profile>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [decision, setDecision] = useState<PendingDecision>(null)
+  const [dataDecision, setDataDecision] = useState<PendingDataDecision>(null)
+  const [approvingDash, setApprovingDash] = useState<SolicitacaoPainelRow | null>(null)
   const [rejectingDash, setRejectingDash] = useState<SolicitacaoPainelRow | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -108,57 +317,39 @@ export default function DataRequestsTab() {
     return list.filter((r) => r.status === dashFilter)
   }, [dashRequests, dashFilter])
 
-  async function executeDecision() {
-    if (!decision) return
-    setBusyId(decision.item.id)
+  async function executeDataDecision() {
+    if (!dataDecision) return
+    const { kind, item } = dataDecision
+    setBusyId(item.id)
     setError(null)
     setFeedback(null)
 
-    if (decision.scope === 'data') {
-      const { kind, item } = decision
-      if (kind === 'approve') {
-        const { error: err } = await supabase.rpc('master_aprovar_solicitacao', {
-          p_solicitacao_id: item.id,
-        })
-        setBusyId(null)
-        setDecision(null)
-        if (err) {
-          setError(translateError(err))
-          return
-        }
-        setFeedback('Solicitação de dados aprovada e aplicada com sucesso.')
-        load()
-        return
-      }
-
-      const { error: err } = await supabase
-        .from('solicitacoes_alteracao')
-        .update({ status: 'Recusado' })
-        .eq('id', item.id)
+    if (kind === 'approve') {
+      const { error: err } = await supabase.rpc('master_aprovar_solicitacao', {
+        p_solicitacao_id: item.id,
+      })
       setBusyId(null)
-      setDecision(null)
+      setDataDecision(null)
       if (err) {
         setError(translateError(err))
         return
       }
-      setFeedback('Solicitação de dados recusada com sucesso.')
+      setFeedback('Solicitação de dados aprovada e aplicada com sucesso.')
       load()
       return
     }
 
-    // Aprovar solicitação de painel (pendente ou previamente recusada)
-    const { error: err } = await supabase.rpc('master_decidir_solicitacao_painel', {
-      p_id: decision.item.id,
-      p_status: 'Aprovado',
-      p_observacao_master: null,
-    })
+    const { error: err } = await supabase
+      .from('solicitacoes_alteracao')
+      .update({ status: 'Recusado' })
+      .eq('id', item.id)
     setBusyId(null)
-    setDecision(null)
+    setDataDecision(null)
     if (err) {
       setError(translateError(err))
       return
     }
-    setFeedback(`Solicitação de painel "${decision.item.titulo_painel}" aprovada com sucesso.`)
+    setFeedback('Solicitação de dados recusada com sucesso.')
     load()
   }
 
@@ -261,6 +452,7 @@ export default function DataRequestsTab() {
               const isBusy = busyId === req.id
               const canApprove = req.status === 'Pendente' || req.status === 'Recusado'
               const canReject = req.status === 'Pendente'
+              const needsPublish = req.status === 'Aprovado' && !req.dashboard_id
 
               return (
                 <div
@@ -275,6 +467,11 @@ export default function DataRequestsTab() {
                         </span>
                         <h3 className="font-semibold text-zinc-100">{req.titulo_painel}</h3>
                         <DashStatusBadge status={req.status} />
+                        {req.dashboard_id && (
+                          <span className="inline-flex rounded-full border border-brand/20 bg-brand/5 px-2 py-0.5 text-[10px] text-brand">
+                            Publicado
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-zinc-400">
                         Solicitante:{' '}
@@ -304,19 +501,29 @@ export default function DataRequestsTab() {
                         <ActionTooltip
                           label={
                             req.status === 'Recusado'
-                              ? 'Reaprovar solicitação previamente recusada'
-                              : 'Aprovar solicitação de painel'
+                              ? 'Revisar, reaprovar e publicar painel'
+                              : 'Revisar dados, aprovar e publicar painel automaticamente'
                           }
                         >
                           <Button
                             variant="primary"
                             loading={isBusy}
-                            onClick={() =>
-                              setDecision({ scope: 'dashboard', kind: 'approve', item: req })
-                            }
+                            onClick={() => setApprovingDash(req)}
                             className="whitespace-nowrap"
                           >
                             <Check size={15} /> Aprovar
+                          </Button>
+                        </ActionTooltip>
+                      )}
+                      {needsPublish && (
+                        <ActionTooltip label="Concluir publicação deste painel aprovado em dashboards">
+                          <Button
+                            variant="secondary"
+                            disabled={isBusy}
+                            onClick={() => setApprovingDash(req)}
+                            className="whitespace-nowrap text-xs"
+                          >
+                            <Rocket size={14} /> Publicar Painel
                           </Button>
                         </ActionTooltip>
                       )}
@@ -346,7 +553,7 @@ export default function DataRequestsTab() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs text-brand hover:underline"
                     >
-                      <ExternalLink size={12} /> Referência: {req.link_referencia}
+                      <ExternalLink size={12} /> Link informado: {req.link_referencia}
                     </a>
                   )}
                 </div>
@@ -418,7 +625,7 @@ export default function DataRequestsTab() {
                         <Button
                           variant="ghost"
                           disabled={isBusy}
-                          onClick={() => setDecision({ scope: 'data', kind: 'reject', item })}
+                          onClick={() => setDataDecision({ kind: 'reject', item })}
                           className="text-red-400 hover:text-red-300"
                         >
                           <XCircle size={15} /> Recusar
@@ -428,7 +635,7 @@ export default function DataRequestsTab() {
                         <Button
                           variant="primary"
                           loading={isBusy}
-                          onClick={() => setDecision({ scope: 'data', kind: 'approve', item })}
+                          onClick={() => setDataDecision({ kind: 'approve', item })}
                         >
                           <Check size={15} /> Aprovar
                         </Button>
@@ -460,7 +667,19 @@ export default function DataRequestsTab() {
         )}
       </section>
 
-      {/* Modal de recusa de solicitação de painel com motivo */}
+      {/* Modal Aprovar e Publicar Painel */}
+      {approvingDash && (
+        <ApproveAndPublishModal
+          request={approvingDash}
+          onClose={() => setApprovingDash(null)}
+          onPublished={(msg) => {
+            setFeedback(msg)
+            load()
+          }}
+        />
+      )}
+
+      {/* Modal Recusar Solicitação de Painel */}
       {rejectingDash && (
         <Modal
           title="Recusar Solicitação de Painel"
@@ -513,44 +732,37 @@ export default function DataRequestsTab() {
         </Modal>
       )}
 
-      {decision && (
+      {/* Confirmação para Solicitações de Dados */}
+      {dataDecision && (
         <ConfirmActionModal
-          open={Boolean(decision)}
+          open={Boolean(dataDecision)}
           title={
-            decision.scope === 'dashboard'
-              ? 'Aprovar solicitação de painel?'
-              : decision.kind === 'approve'
-                ? 'Aprovar solicitação de alteração?'
-                : 'Recusar solicitação de alteração?'
+            dataDecision.kind === 'approve'
+              ? 'Aprovar solicitação de alteração?'
+              : 'Recusar solicitação de alteração?'
           }
           description={
-            decision.scope === 'dashboard' ? (
-              <>
-                Tem certeza que deseja aprovar o pedido do painel{' '}
-                <strong className="text-zinc-200">{decision.item.titulo_painel}</strong> da empresa{' '}
-                <strong className="text-zinc-100">{decision.item.nome_empresa}</strong>?
-              </>
-            ) : decision.kind === 'approve' ? (
+            dataDecision.kind === 'approve' ? (
               <>
                 Tem certeza que deseja aprovar o pedido de{' '}
-                <strong className="text-zinc-200">{decision.item.tipo_solicitacao}</strong> em{' '}
-                <code className="text-zinc-200">{decision.item.tabela_alvo}</code>? A alteração será
-                aplicada imediatamente no banco de dados.
+                <strong className="text-zinc-200">{dataDecision.item.tipo_solicitacao}</strong> em{' '}
+                <code className="text-zinc-200">{dataDecision.item.tabela_alvo}</code>? A alteração
+                será aplicada imediatamente no banco de dados.
               </>
             ) : (
               <>
                 Tem certeza que deseja recusar o pedido de{' '}
-                <strong className="text-zinc-200">{decision.item.tipo_solicitacao}</strong> em{' '}
-                <code className="text-zinc-200">{decision.item.tabela_alvo}</code>? Nenhuma alteração
-                será aplicada.
+                <strong className="text-zinc-200">{dataDecision.item.tipo_solicitacao}</strong> em{' '}
+                <code className="text-zinc-200">{dataDecision.item.tabela_alvo}</code>? Nenhuma
+                alteração será aplicada.
               </>
             )
           }
-          confirmLabel={decision.kind === 'approve' ? 'Sim, aprovar' : 'Sim, recusar'}
-          variant={decision.kind === 'reject' ? 'destructive' : 'primary'}
+          confirmLabel={dataDecision.kind === 'approve' ? 'Sim, aprovar' : 'Sim, recusar'}
+          variant={dataDecision.kind === 'reject' ? 'destructive' : 'primary'}
           loading={Boolean(busyId)}
-          onConfirm={executeDecision}
-          onCancel={() => setDecision(null)}
+          onConfirm={executeDataDecision}
+          onCancel={() => setDataDecision(null)}
         />
       )}
     </div>
